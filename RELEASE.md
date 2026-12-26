@@ -106,4 +106,4 @@ cargo check --workspace
 
 ## License
 
-Licensed under the **MIT License**.
+Orynthia is open-source software licensed under the **MIT License** — see the [LICENSE](LICENSE) file for full details.
