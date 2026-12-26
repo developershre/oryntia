@@ -45,7 +45,7 @@ jobs:
       - name: Install Linux WebKitGTK & packaging dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf rpm squashfs-tools fuse
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf rpm squashfs-tools fuse
       - name: Bundle CodeMirror 6
         run: |
           npm --prefix packages/desktop/editor-js ci

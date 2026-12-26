@@ -1,4 +1,7 @@
+use std::collections::HashSet;
+
 use dioxus::prelude::*;
+use mindvault_core::db_builder::DbSchemaDocument;
 use mindvault_core::{parse_document_blocks, BlockKind, CanvasDocument, DocumentKind, InlineSpan};
 use serde::{Deserialize, Serialize};
 
@@ -16,6 +19,8 @@ pub enum ActivePage {
     Workspace,
     Graph,
     Canvas,
+    DbBuilder,
+    Settings,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -46,6 +51,8 @@ pub enum RightPanel {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TabItem {
     NewTab,
+    DbBuilder,
+    Settings,
     Document { title: String, path: String },
 }
 
@@ -53,6 +60,8 @@ impl TabItem {
     pub fn label(&self) -> &str {
         match self {
             Self::NewTab => "New tab",
+            Self::DbBuilder => "Database Builder",
+            Self::Settings => "Settings",
             Self::Document { title, .. } => title,
         }
     }
@@ -81,6 +90,9 @@ pub struct WebState {
     pub right_panel: Signal<RightPanel>,
     pub active_page: Signal<ActivePage>,
     pub editor_mode: Signal<EditorMode>,
+    pub editor_font_size: Signal<u32>,
+    pub editor_line_width: Signal<u32>,
+    pub word_wrap: Signal<bool>,
     pub notes: Signal<Vec<WebNote>>,
     pub open_tabs: Signal<Vec<TabItem>>,
     pub active_tab_index: Signal<usize>,
@@ -91,6 +103,15 @@ pub struct WebState {
     pub vault_name: Signal<Option<String>>,
     pub vault_loaded: Signal<bool>,
     pub indexeddb_ready: Signal<bool>,
+    pub db_schema: Signal<DbSchemaDocument>,
+    pub about_open: Signal<bool>,
+    pub find_in_note_open: Signal<bool>,
+    pub find_in_note_query: Signal<String>,
+    pub find_replace_open: Signal<bool>,
+    pub find_replace_text: Signal<String>,
+    pub bookmarked_notes: Signal<HashSet<String>>,
+    pub recent_notes: Signal<Vec<String>>,
+    pub status_message: Signal<Option<String>>,
 }
 
 fn starter_notes() -> Vec<WebNote> {
@@ -131,30 +152,61 @@ fn starter_notes() -> Vec<WebNote> {
     canvas_doc.nodes.push(b);
     canvas_doc.edges.push(edge);
 
+    let default_schema = DbSchemaDocument::default();
+    canvas_doc.nodes.push(mindvault_core::CanvasNode::new(
+        "n3".into(),
+        mindvault_core::CanvasNodeKind::File {
+            file: "Welcome.md".into(),
+        },
+        80.0,
+        240.0,
+        300.0,
+        220.0,
+    ));
+    canvas_doc.nodes.push(mindvault_core::CanvasNode::new(
+        "n4".into(),
+        mindvault_core::CanvasNodeKind::Schema {
+            title: default_schema.name.clone(),
+            engine: "postgres".into(),
+            code: default_schema.generate_code(),
+        },
+        420.0,
+        240.0,
+        540.0,
+        320.0,
+    ));
+    let db_json = serde_json::to_string_pretty(&default_schema).unwrap_or_default();
+
     vec![
         WebNote {
             path: "Welcome.md".into(),
             title: "Welcome".into(),
             kind: DocumentKind::Markdown,
-            content: "---\ntags:\n  - orynthia\n  - guide\n---\n\n# Welcome to Orynthia\n\nA local-first knowledge workspace running in Rust & WebAssembly.\n\n## Explore\n\n- Connect ideas with [[Architecture]] and [[Notes/Ideas]]\n- Design diagrams in [[Design]]\n- Click any paragraph or heading to edit it inline\n\n> Your Markdown notes and vector canvases live locally in your browser.\n".into(),
+            content: "---\ntags:\n  - orynthia\n  - guide\n---\n\n# Welcome to Orynthia\n\nA local-first knowledge workspace running in Rust & WebAssembly.\n\n## Explore\n\n- Connect ideas with [[Architecture]] and [[Notes/Ideas]]\n- Design diagrams in [[Design]] or inspect [[Database.dbschema]]\n- Click any paragraph or heading to edit it inline\n\n> [!NOTE] Pure Rust Workspace\n> Your Markdown notes, vector canvases, and database schemas live locally in your browser.\n".into(),
         },
         WebNote {
             path: "Architecture.md".into(),
             title: "Architecture".into(),
             kind: DocumentKind::Markdown,
-            content: "---\ntags:\n  - rust\n  - architecture\n---\n\n# Architecture\n\nOrynthia shares `mindvault-core` across Desktop and Web:\n\n- **Markdown & YAML Engine** powered by `pulldown-cmark`\n- **Vector Canvas Engine** built from scratch in Rust\n- **Live WikiLinks & Backlinks** computed across your vault\n\nBack to [[Welcome]].\n".into(),
+            content: "---\ntags:\n  - rust\n  - architecture\n---\n\n# Architecture\n\nOrynthia shares `mindvault-core` across Desktop and Web:\n\n- [x] **Markdown & YAML Engine** powered by `pulldown-cmark`\n- [x] **Vector Canvas Engine** built from scratch in Rust\n- [x] **Visual Database Builder** for SQL, PostgreSQL & MongoDB\n- [x] **Live WikiLinks & Backlinks** computed across your vault\n\nBack to [[Welcome]].\n".into(),
         },
         WebNote {
             path: "Notes/Ideas.md".into(),
             title: "Ideas".into(),
             kind: DocumentKind::Markdown,
-            content: "# Ideas\n\n- Sketch system flows on the [[Design]] canvas\n- Tag notes with #ideas or #rust to group them in the Tags panel\n\nSee [[Welcome]] for more.\n".into(),
+            content: "# Ideas\n\n- Sketch system flows on the [[Design]] canvas\n- Model schemas in [[Database.dbschema]]\n- Tag notes with #ideas or #rust to group them in the Tags panel\n\nSee [[Welcome]] for more.\n".into(),
         },
         WebNote {
             path: "Design.canvas".into(),
             title: "Design".into(),
             kind: DocumentKind::Canvas,
             content: canvas_doc.to_json(),
+        },
+        WebNote {
+            path: "Database.dbschema".into(),
+            title: "Database".into(),
+            kind: DocumentKind::Database,
+            content: db_json,
         },
     ]
 }
@@ -172,6 +224,9 @@ impl WebState {
             right_panel: use_signal(RightPanel::default),
             active_page: use_signal(ActivePage::default),
             editor_mode: use_signal(EditorMode::default),
+            editor_font_size: use_signal(|| 16u32),
+            editor_line_width: use_signal(|| 720u32),
+            word_wrap: use_signal(|| true),
             notes: use_signal(move || initial_notes),
             open_tabs: use_signal(move || {
                 vec![TabItem::Document {
@@ -187,6 +242,15 @@ impl WebState {
             vault_name: use_signal(|| None),
             vault_loaded: use_signal(|| false),
             indexeddb_ready: use_signal(|| false),
+            db_schema: use_signal(DbSchemaDocument::default),
+            about_open: use_signal(|| false),
+            find_in_note_open: use_signal(|| false),
+            find_in_note_query: use_signal(String::new),
+            find_replace_open: use_signal(|| false),
+            find_replace_text: use_signal(String::new),
+            bookmarked_notes: use_signal(HashSet::new),
+            recent_notes: use_signal(|| vec!["Welcome.md".to_string()]),
+            status_message: use_signal(|| None),
         };
 
         // Initialize IndexedDB single-vault store on mount
@@ -295,14 +359,155 @@ impl WebState {
             }
             self.open_tabs.set(tabs);
         }
-        self.active_note_path.set(Some(note.path));
+        self.active_note_path.set(Some(note.path.clone()));
         self.editing_block_id.set(None);
+        {
+            let mut rec = self.recent_notes.write();
+            rec.retain(|p| p != &note.path);
+            rec.insert(0, note.path.clone());
+            if rec.len() > 8 {
+                rec.truncate(8);
+            }
+        }
         self.active_page.set(if note.kind == DocumentKind::Canvas {
             ActivePage::Canvas
+        } else if note.kind == DocumentKind::Database {
+            if let Ok(schema) = serde_json::from_str::<DbSchemaDocument>(&note.content) {
+                self.db_schema.set(schema);
+            }
+            ActivePage::DbBuilder
         } else {
             ActivePage::Workspace
         });
         self.normalize_tabs();
+    }
+
+    pub fn notify(&mut self, msg: impl Into<String>) {
+        self.status_message.set(Some(msg.into()));
+    }
+
+    pub fn adjust_font_size(&mut self, delta: i32) {
+        let next = ((self.editor_font_size)() as i32 + delta).clamp(12, 22) as u32;
+        self.editor_font_size.set(next);
+        self.notify(format!("Font size: {next}px"));
+    }
+
+    pub fn toggle_bookmark(&mut self, path: &str) {
+        let mut bm = self.bookmarked_notes.write();
+        if !bm.remove(path) {
+            bm.insert(path.to_string());
+        }
+    }
+
+    pub fn is_bookmarked(&self, path: &str) -> bool {
+        self.bookmarked_notes.read().contains(path)
+    }
+
+    pub fn open_settings_tab(&mut self) {
+        let mut tabs = (self.open_tabs)();
+        if let Some(idx) = tabs.iter().position(|t| matches!(t, TabItem::Settings)) {
+            self.active_tab_index.set(idx);
+        } else {
+            tabs.push(TabItem::Settings);
+            let idx = tabs.len() - 1;
+            self.open_tabs.set(tabs);
+            self.active_tab_index.set(idx);
+        }
+        self.active_note_path.set(None);
+        self.active_page.set(ActivePage::Settings);
+        self.normalize_tabs();
+    }
+
+    pub fn open_db_builder_tab(&mut self) {
+        let mut tabs = (self.open_tabs)();
+        if let Some(idx) = tabs.iter().position(|t| matches!(t, TabItem::DbBuilder)) {
+            self.active_tab_index.set(idx);
+        } else {
+            tabs.push(TabItem::DbBuilder);
+            let idx = tabs.len() - 1;
+            self.open_tabs.set(tabs);
+            self.active_tab_index.set(idx);
+        }
+        self.active_note_path.set(None);
+        self.active_page.set(ActivePage::DbBuilder);
+        self.normalize_tabs();
+    }
+
+    pub fn create_untitled_db_schema(&mut self) {
+        let existing = (self.notes)();
+        let mut idx = 0usize;
+        let title = loop {
+            let cand = if idx == 0 {
+                "Database".to_string()
+            } else {
+                format!("Database {idx}")
+            };
+            let path = format!("{cand}.dbschema");
+            if !existing.iter().any(|n| n.path.eq_ignore_ascii_case(&path)) {
+                break cand;
+            }
+            idx += 1;
+        };
+        let path = format!("{title}.dbschema");
+        let schema = DbSchemaDocument {
+            name: title.clone(),
+            ..DbSchemaDocument::default()
+        };
+        let json = serde_json::to_string_pretty(&schema).unwrap_or_default();
+        self.notes.write().push(WebNote {
+            path: path.clone(),
+            title,
+            kind: DocumentKind::Database,
+            content: json,
+        });
+        self.db_schema.set(schema);
+        self.left_sidebar_open.set(true);
+        self.left_panel.set(LeftPanel::Explorer);
+        self.persist_to_browser();
+        self.open_note(path);
+    }
+
+    pub fn add_node_to_active_canvas(
+        &mut self,
+        kind: mindvault_core::CanvasNodeKind,
+        width: f64,
+        height: f64,
+    ) {
+        let target_path = {
+            let active_is_canvas = self
+                .active_note()
+                .is_some_and(|n| n.kind == DocumentKind::Canvas);
+            if active_is_canvas {
+                (self.active_note_path)()
+            } else {
+                (self.notes)()
+                    .into_iter()
+                    .find(|n| n.kind == DocumentKind::Canvas)
+                    .map(|n| n.path)
+            }
+        };
+        if let Some(p) = target_path {
+            self.open_note(p);
+        } else {
+            self.create_untitled_canvas();
+        }
+        let Some(cur) = self.active_note() else {
+            return;
+        };
+        let mut doc = CanvasDocument::from_json(&cur.content);
+        let offset = (doc.nodes.len() as f64) * 28.0;
+        let id = format!("node_{}", doc.nodes.len() + 1);
+        let node = mindvault_core::CanvasNode::new(
+            id,
+            kind,
+            120.0 + offset,
+            120.0 + offset,
+            width,
+            height,
+        );
+        doc.nodes.push(node);
+        self.update_active_content(doc.to_json());
+        self.notify("Added item to Canvas");
     }
 
     /// Re-align the tab strip with the document that is actually open.
@@ -390,6 +595,16 @@ impl WebState {
                 self.active_note_path.set(None);
                 self.editing_block_id.set(None);
                 self.active_page.set(ActivePage::Workspace);
+            }
+            TabItem::DbBuilder => {
+                self.active_note_path.set(None);
+                self.editing_block_id.set(None);
+                self.active_page.set(ActivePage::DbBuilder);
+            }
+            TabItem::Settings => {
+                self.active_note_path.set(None);
+                self.editing_block_id.set(None);
+                self.active_page.set(ActivePage::Settings);
             }
             TabItem::Document { path, .. } => {
                 self.open_note(path);
@@ -563,11 +778,20 @@ impl WebState {
         if clean.is_empty() {
             return;
         }
+        if clean.eq_ignore_ascii_case("schema")
+            || clean.eq_ignore_ascii_case("db")
+            || clean.eq_ignore_ascii_case("database")
+        {
+            self.open_db_builder_tab();
+            return;
+        }
         let found = (self.notes)().into_iter().find(|n| {
             n.title.eq_ignore_ascii_case(clean)
                 || n.path.eq_ignore_ascii_case(clean)
                 || n.path.eq_ignore_ascii_case(&format!("{clean}.md"))
                 || n.path.eq_ignore_ascii_case(&format!("{clean}.canvas"))
+                || n.path.eq_ignore_ascii_case(&format!("{clean}.dbschema"))
+                || n.path.eq_ignore_ascii_case(&format!("{clean}.erd"))
         });
         if let Some(note) = found {
             self.open_note(note.path);

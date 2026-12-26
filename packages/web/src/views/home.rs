@@ -1,13 +1,22 @@
 use dioxus::prelude::*;
-use mindvault_core::{parse_document_blocks, BlockKind};
+use mindvault_core::{parse_document_blocks, BlockKind, DocumentKind};
+use ui::components::ui::badge::{Badge, BadgeVariant};
+use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};
+use ui::components::ui::dialog::{
+    Dialog, DialogContent, DialogDescription, DialogOverlay, DialogTitle, DismissBehavior,
+};
+use ui::components::ui::menubar::{
+    Menubar, MenubarContent, MenubarItem, MenubarMenu, MenubarSeparator, MenubarTrigger,
+};
 use ui::icons::{
-    ArrowLeftIcon, ArrowRightIcon, CloseIcon, FilePlusIcon, FolderIcon, LinkIcon, LinkOutIcon,
-    ListTreeIcon, MoonIcon, NetworkIcon, PanelLeftIcon, PanelRightIcon, PlusIcon, SearchIcon,
-    SunIcon, TagIcon, TrashIcon,
+    ArrowLeftIcon, ArrowRightIcon, BookOpenIcon, CloseIcon, CodeIcon, ColumnsIcon, FilePlusIcon,
+    FolderIcon, HelpCircleIcon, LinkIcon, LinkOutIcon, ListTreeIcon, MoonIcon, NetworkIcon,
+    PanelLeftIcon, PanelRightIcon, PlusIcon, SearchIcon, SettingsIcon, StarIcon, SunIcon, TagIcon,
+    TrashIcon,
 };
 
 use crate::state::{ActivePage, EditorMode, LeftPanel, RightPanel, WebState};
-use crate::views::{CanvasView, DocumentView, GraphView};
+use crate::views::{CanvasView, DbBuilderView, DocumentView, GraphView, SettingsView};
 
 #[component]
 pub fn Home() -> Element {
@@ -40,10 +49,22 @@ pub fn Home() -> Element {
     }
 
     let theme = if dark { "dark " } else { "" };
-    let words = active_note
-        .as_ref()
-        .map(|n| n.content.split_whitespace().count())
-        .unwrap_or(0);
+    let content_str = active_note.as_ref().map(|n| n.content.as_str()).unwrap_or("");
+    let words = if active_note.is_some() {
+        content_str.split_whitespace().count()
+    } else {
+        0
+    };
+    let chars = if active_note.is_some() {
+        content_str.chars().count()
+    } else {
+        0
+    };
+    let lines = if active_note.is_some() {
+        content_str.lines().count().max(1)
+    } else {
+        0
+    };
     let can_prev = active_idx > 0;
     let can_next = active_idx + 1 < tabs.len();
     let vault_name = (state.vault_name)();
@@ -88,38 +109,86 @@ pub fn Home() -> Element {
         };
     }
 
+    let bookmarked_list: Vec<_> = notes
+        .iter()
+        .filter(|n| state.is_bookmarked(&n.path))
+        .cloned()
+        .collect();
+    let recent_list: Vec<_> = (state.recent_notes)()
+        .into_iter()
+        .filter_map(|p| notes.iter().find(|n| n.path == p).cloned())
+        .take(5)
+        .collect();
+
     rsx! {
         div {
             class: "{theme}web-app h-screen w-screen overflow-hidden flex flex-col bg-background text-foreground",
 
-            // Top Workspace Bar with Connected Obsidian-style Tabs
+            // Desktop-Identical Top Titlebar (Menubar, Sidebar Icons, Connected Browser Tabs, Right Panel Controls)
             header {
                 class: "h-10 w-full shrink-0 bg-muted/40 border-b border-border flex items-center select-none z-30",
                 if left_open {
                     div {
-                        class: "w-[248px] h-full shrink-0 bg-sidebar border-r border-sidebar-border px-2.5 flex items-center justify-between",
+                        class: "w-[256px] h-full shrink-0 bg-sidebar border-r border-sidebar-border px-2.5 flex items-center justify-between",
                         div { class: "flex items-center gap-1.5",
-                            div { class: "h-7 w-7 rounded inline-flex items-center justify-center",
-                                img { src: crate::APP_LOGO, alt: "Orynthia", class: "h-4 w-4 rounded-sm" }
+                            Menubar { class: "h-8 border-none bg-transparent p-0 gap-0 shadow-none",
+                                MenubarMenu {
+                                    value: "app-menu",
+                                    MenubarTrigger {
+                                        class: "h-8 w-8 p-0 rounded inline-flex items-center justify-center hover:bg-sidebar-accent/70 cursor-pointer",
+                                        img { src: crate::APP_LOGO, alt: "Orynthia", class: "h-5 w-5 rounded-md" }
+                                    }
+                                    MenubarContent { class: "min-w-48",
+                                        MenubarItem {
+                                            onclick: move |_| state.create_untitled_note(),
+                                            "New Note"
+                                        }
+                                        MenubarItem {
+                                            onclick: move |_| state.create_untitled_canvas(),
+                                            "New Canvas"
+                                        }
+                                        MenubarItem {
+                                            onclick: move |_| state.create_untitled_db_schema(),
+                                            "New Database Schema"
+                                        }
+                                        MenubarItem {
+                                            onclick: move |_| state.open_db_builder_tab(),
+                                            "Database Builder"
+                                        }
+                                        MenubarItem {
+                                            onclick: move |_| state.active_page.set(ActivePage::Graph),
+                                            "Knowledge Graph"
+                                        }
+                                        MenubarSeparator {}
+                                        MenubarItem {
+                                            onclick: move |_| state.open_settings_tab(),
+                                            "Settings..."
+                                        }
+                                        MenubarItem {
+                                            onclick: move |_| state.about_open.set(true),
+                                            "About Orynthia"
+                                        }
+                                    }
+                                }
                             }
                             button {
                                 r#type: "button",
-                                title: "Explorer",
-                                class: if left_panel == LeftPanel::Explorer { "h-8 w-8 rounded inline-flex items-center justify-center bg-sidebar-accent text-sidebar-accent-foreground" } else { "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground" },
+                                title: "Files",
+                                class: if left_panel == LeftPanel::Explorer { "h-8 w-8 rounded inline-flex items-center justify-center bg-sidebar-accent text-sidebar-accent-foreground cursor-pointer" } else { "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground cursor-pointer" },
                                 onclick: move |_| state.left_panel.set(LeftPanel::Explorer),
                                 FolderIcon { size: 16 }
                             }
                             button {
                                 r#type: "button",
                                 title: "Search",
-                                class: if left_panel == LeftPanel::Search { "h-8 w-8 rounded inline-flex items-center justify-center bg-sidebar-accent text-sidebar-accent-foreground" } else { "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground" },
+                                class: if left_panel == LeftPanel::Search { "h-8 w-8 rounded inline-flex items-center justify-center bg-sidebar-accent text-sidebar-accent-foreground cursor-pointer" } else { "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground cursor-pointer" },
                                 onclick: move |_| state.left_panel.set(LeftPanel::Search),
                                 SearchIcon { size: 16 }
                             }
                             button {
                                 r#type: "button",
                                 title: "Tags",
-                                class: if left_panel == LeftPanel::Tags { "h-8 w-8 rounded inline-flex items-center justify-center bg-sidebar-accent text-sidebar-accent-foreground" } else { "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground" },
+                                class: if left_panel == LeftPanel::Tags { "h-8 w-8 rounded inline-flex items-center justify-center bg-sidebar-accent text-sidebar-accent-foreground cursor-pointer" } else { "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground cursor-pointer" },
                                 onclick: move |_| state.left_panel.set(LeftPanel::Tags),
                                 TagIcon { size: 16 }
                             }
@@ -127,18 +196,18 @@ pub fn Home() -> Element {
                         button {
                             r#type: "button",
                             title: "Collapse Left Sidebar",
-                            class: "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
+                            class: "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground cursor-pointer",
                             onclick: move |_| state.left_sidebar_open.set(false),
                             PanelLeftIcon { size: 16 }
                         }
                     }
                 } else {
                     div { class: "h-full px-2.5 flex items-center gap-1.5",
-                        img { src: crate::APP_LOGO, alt: "Orynthia", class: "h-4 w-4 rounded-sm" }
+                        img { src: crate::APP_LOGO, alt: "Orynthia", class: "h-5 w-5 rounded-md" }
                         button {
                             r#type: "button",
                             title: "Expand Left Sidebar",
-                            class: "h-7 w-7 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground",
+                            class: "h-7 w-7 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer",
                             onclick: move |_| state.left_sidebar_open.set(true),
                             PanelLeftIcon { size: 16 }
                         }
@@ -146,11 +215,11 @@ pub fn Home() -> Element {
                 }
 
                 // Connected Browser-style Tab Strip
-                div { class: "flex-1 h-full flex items-end min-w-0 pl-1.5",
-                    div { class: "flex items-end gap-0.5 max-w-[72%] h-full pt-1.5",
+                div { class: "flex-1 h-full flex items-end min-w-0 pl-1.5 overflow-x-auto",
+                    div { class: "flex items-end gap-0.5 h-full pt-1.5",
                         for (idx, tab) in tabs.iter().enumerate() {
                             {
-                                let is_active = idx == active_idx && matches!(page, ActivePage::Workspace | ActivePage::Canvas);
+                                let is_active = idx == active_idx && page != ActivePage::Graph;
                                 let label = tab.label().to_string();
                                 rsx! {
                                     div {
@@ -165,7 +234,7 @@ pub fn Home() -> Element {
                                         button {
                                             r#type: "button",
                                             title: "Close tab",
-                                            class: "h-4 w-4 rounded inline-flex items-center justify-center opacity-55 hover:opacity-100 hover:bg-accent shrink-0",
+                                            class: "h-4 w-4 rounded inline-flex items-center justify-center opacity-55 hover:opacity-100 hover:bg-accent shrink-0 cursor-pointer",
                                             onclick: move |e: MouseEvent| {
                                                 e.stop_propagation();
                                                 state.close_tab(idx);
@@ -179,39 +248,40 @@ pub fn Home() -> Element {
                         button {
                             r#type: "button",
                             title: "New tab",
-                            class: "h-7 w-7 mb-0.5 ml-0.5 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent/70 hover:text-foreground shrink-0",
+                            class: "h-7 w-7 mb-0.5 ml-0.5 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent/70 hover:text-foreground shrink-0 cursor-pointer",
                             onclick: move |_| state.new_tab(),
                             PlusIcon { size: 16 }
                         }
                     }
                 }
 
-                // Right Controls: Graph, Theme, Right Sidebar Toggle
+                // Right Controls (matching Desktop titlebar.rs)
                 div { class: "flex items-center gap-0.5 px-2 shrink-0",
                     button {
                         r#type: "button",
-                        title: "Knowledge Graph",
-                        class: if page == ActivePage::Graph { "h-7 w-7 rounded inline-flex items-center justify-center bg-accent text-foreground" } else { "h-7 w-7 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground" },
-                        onclick: move |_| {
-                            if page == ActivePage::Graph {
-                                state.active_page.set(ActivePage::Workspace);
-                            } else {
-                                state.active_page.set(ActivePage::Graph);
-                            }
-                        },
-                        NetworkIcon { size: 16 }
+                        title: "Database Builder",
+                        class: if page == ActivePage::DbBuilder { "h-8 w-8 rounded inline-flex items-center justify-center bg-accent text-primary cursor-pointer" } else { "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer" },
+                        onclick: move |_| state.open_db_builder_tab(),
+                        CodeIcon { size: 16 }
                     }
                     button {
                         r#type: "button",
                         title: "Toggle Theme",
-                        class: "h-7 w-7 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground",
+                        class: "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer",
                         onclick: move |_| state.dark_mode.set(!dark),
                         if dark { SunIcon { size: 16 } } else { MoonIcon { size: 16 } }
                     }
+                    if right_open {
+                        div { class: "h-4 w-px bg-border/70 mx-1" }
+                        button { r#type: "button", title: "Backlinks", class: if right_panel == RightPanel::Backlinks { "h-8 w-8 rounded inline-flex items-center justify-center bg-accent text-foreground cursor-pointer" } else { "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer" }, onclick: move |_| state.right_panel.set(RightPanel::Backlinks), LinkIcon { size: 16 } }
+                        button { r#type: "button", title: "Outgoing Links", class: if right_panel == RightPanel::Outgoing { "h-8 w-8 rounded inline-flex items-center justify-center bg-accent text-foreground cursor-pointer" } else { "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer" }, onclick: move |_| state.right_panel.set(RightPanel::Outgoing), LinkOutIcon { size: 16 } }
+                        button { r#type: "button", title: "Tags & Properties", class: if right_panel == RightPanel::Properties { "h-8 w-8 rounded inline-flex items-center justify-center bg-accent text-foreground cursor-pointer" } else { "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer" }, onclick: move |_| state.right_panel.set(RightPanel::Properties), TagIcon { size: 16 } }
+                        button { r#type: "button", title: "Outline", class: if right_panel == RightPanel::Outline { "h-8 w-8 rounded inline-flex items-center justify-center bg-accent text-foreground cursor-pointer" } else { "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer" }, onclick: move |_| state.right_panel.set(RightPanel::Outline), ListTreeIcon { size: 16 } }
+                    }
                     button {
                         r#type: "button",
-                        title: "Toggle Right Panel",
-                        class: "h-7 w-7 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground",
+                        title: "Toggle Right Sidebar",
+                        class: if right_open { "h-8 w-8 rounded inline-flex items-center justify-center bg-accent text-foreground cursor-pointer" } else { "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer" },
                         onclick: move |_| state.right_sidebar_open.set(!right_open),
                         PanelRightIcon { size: 16 }
                     }
@@ -221,58 +291,100 @@ pub fn Home() -> Element {
             // Main 3-Pane Body
             div { class: "flex-1 flex min-h-0 overflow-hidden",
                 if left_open {
-                    aside { class: "w-[248px] shrink-0 border-r border-sidebar-border bg-sidebar text-sidebar-foreground flex flex-col min-h-0 select-none",
+                    aside { class: "w-[256px] shrink-0 border-r border-sidebar-border bg-sidebar text-sidebar-foreground flex flex-col min-h-0 select-none",
                         match left_panel {
                             LeftPanel::Explorer => rsx! {
-                                div { class: "h-10 px-3 flex items-center justify-between text-sm text-muted-foreground",
-                                    span { class: "font-medium text-foreground/80", "Explorer" }
-                                    div { class: "flex items-center gap-0.5",
+                                div { class: "h-10 px-3 flex items-center justify-center text-sm text-muted-foreground",
+                                    div { class: "flex items-center gap-1",
                                         button {
                                             r#type: "button",
                                             title: "New Note",
-                                            class: "h-7 w-7 rounded inline-flex items-center justify-center hover:bg-sidebar-accent hover:text-foreground",
+                                            class: "h-7 w-7 rounded inline-flex items-center justify-center hover:bg-sidebar-accent hover:text-foreground cursor-pointer",
                                             onclick: move |_| state.create_untitled_note(),
                                             FilePlusIcon { size: 16 }
                                         }
                                         button {
                                             r#type: "button",
                                             title: "New Canvas",
-                                            class: "h-7 w-7 rounded inline-flex items-center justify-center hover:bg-sidebar-accent hover:text-foreground",
+                                            class: "h-7 w-7 rounded inline-flex items-center justify-center hover:bg-sidebar-accent hover:text-foreground cursor-pointer",
                                             onclick: move |_| state.create_untitled_canvas(),
                                             NetworkIcon { size: 16 }
                                         }
+                                        button {
+                                            r#type: "button",
+                                            title: "New Database",
+                                            class: "h-7 w-7 rounded inline-flex items-center justify-center hover:bg-sidebar-accent hover:text-foreground cursor-pointer",
+                                            onclick: move |_| state.create_untitled_db_schema(),
+                                            CodeIcon { size: 15 }
+                                        }
                                     }
                                 }
-                                div { class: "flex-1 min-h-0 overflow-y-auto px-1.5 pb-2 space-y-0.5",
-                                    for note in notes {
+                                div { class: "flex-1 min-h-0 overflow-y-auto px-2 pb-2 space-y-1",
+                                    if !bookmarked_list.is_empty() {
+                                        div { class: "pb-1 mb-1 border-b border-sidebar-border/60 space-y-0.5",
+                                            div { class: "px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground",
+                                                "Bookmarks"
+                                            }
+                                            for bm in bookmarked_list {
+                                                {
+                                                    let bm_p = bm.path.clone();
+                                                    rsx! {
+                                                        button {
+                                                            r#type: "button",
+                                                            class: "w-full flex items-center gap-1.5 px-2 py-1.5 rounded-md text-xs text-sidebar-foreground/90 hover:bg-sidebar-accent/60 cursor-pointer text-left",
+                                                            onclick: move |_| state.open_note(bm_p.clone()),
+                                                            StarIcon { size: 12, class: "text-amber-400 shrink-0" }
+                                                            span { class: "truncate", "{bm.title}" }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    for note in &notes {
                                         {
                                             let is_sel = cur_path.as_deref() == Some(note.path.as_str());
                                             let open_p = note.path.clone();
+                                            let bm_p = note.path.clone();
                                             let del_p = note.path.clone();
                                             let badge = note.kind.badge_label();
+                                            let is_bm = state.is_bookmarked(&note.path);
                                             rsx! {
                                                 div {
                                                     key: "{note.path}",
                                                     class: if is_sel {
-                                                        "group w-full flex items-center justify-between gap-1 px-2 py-1 rounded-md text-sm bg-sidebar-accent text-sidebar-accent-foreground font-medium"
+                                                        "group w-full flex items-center justify-between gap-1 px-2.5 py-2 rounded-md text-sm bg-sidebar-accent text-sidebar-accent-foreground font-medium cursor-pointer"
                                                     } else {
-                                                        "group w-full flex items-center justify-between gap-1 px-2 py-1 rounded-md text-sm text-sidebar-foreground/80 hover:bg-sidebar-accent/60"
+                                                        "group w-full flex items-center justify-between gap-1 px-2.5 py-2 rounded-md text-sm text-sidebar-foreground/80 hover:bg-sidebar-accent/60 cursor-pointer"
                                                     },
-                                                    button {
-                                                        r#type: "button",
-                                                        class: "flex-1 flex items-center justify-between gap-1.5 min-w-0 text-left",
-                                                        onclick: move |_| state.open_note(open_p.clone()),
+                                                    onclick: move |_| state.open_note(open_p.clone()),
+                                                    div { class: "flex-1 flex items-center justify-between gap-1.5 min-w-0",
                                                         span { class: "truncate", "{note.path}" }
                                                         if badge != "MD" {
                                                             span { class: "text-[10px] uppercase px-1 rounded bg-muted/80 text-muted-foreground shrink-0", "{badge}" }
                                                         }
                                                     }
-                                                    button {
-                                                        r#type: "button",
-                                                        title: "Delete file",
-                                                        class: "opacity-0 group-hover:opacity-100 h-5 w-5 rounded inline-flex items-center justify-center text-muted-foreground hover:text-destructive",
-                                                        onclick: move |_| state.delete_note(&del_p),
-                                                        TrashIcon { size: 14 }
+                                                    div { class: "opacity-0 group-hover:opacity-100 flex items-center gap-0.5 shrink-0 transition-opacity",
+                                                        button {
+                                                            r#type: "button",
+                                                            title: "Toggle bookmark",
+                                                            class: if is_bm { "h-5 w-5 rounded inline-flex items-center justify-center text-amber-400 cursor-pointer" } else { "h-5 w-5 rounded inline-flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer" },
+                                                            onclick: move |e: MouseEvent| {
+                                                                e.stop_propagation();
+                                                                state.toggle_bookmark(&bm_p);
+                                                            },
+                                                            StarIcon { size: 13 }
+                                                        }
+                                                        button {
+                                                            r#type: "button",
+                                                            title: "Delete file",
+                                                            class: "h-5 w-5 rounded inline-flex items-center justify-center text-muted-foreground hover:text-destructive cursor-pointer",
+                                                            onclick: move |e: MouseEvent| {
+                                                                e.stop_propagation();
+                                                                state.delete_note(&del_p);
+                                                            },
+                                                            TrashIcon { size: 13 }
+                                                        }
                                                     }
                                                 }
                                             }
@@ -295,7 +407,7 @@ pub fn Home() -> Element {
                                             if !query.is_empty() {
                                                 button {
                                                     r#type: "button",
-                                                    class: "absolute right-2 h-5 w-5 rounded inline-flex items-center justify-center text-muted-foreground hover:text-foreground",
+                                                    class: "absolute right-2 h-5 w-5 rounded inline-flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer",
                                                     onclick: move |_| state.search_query.set(String::new()),
                                                     CloseIcon { size: 14 }
                                                 }
@@ -315,7 +427,7 @@ pub fn Home() -> Element {
                                                         rsx! {
                                                             button {
                                                                 r#type: "button",
-                                                                class: "w-full flex flex-col items-start gap-0.5 px-2 py-1.5 rounded-md text-left hover:bg-sidebar-accent/60",
+                                                                class: "w-full flex flex-col items-start gap-0.5 px-2 py-1.5 rounded-md text-left hover:bg-sidebar-accent/60 cursor-pointer",
                                                                 onclick: move |_| state.open_note(open_p.clone()),
                                                                 span { class: "text-sm font-medium truncate w-full", "{hit.title}" }
                                                                 if !hit.snippet.is_empty() {
@@ -337,7 +449,7 @@ pub fn Home() -> Element {
                                     div { class: "h-10 px-3 flex items-center justify-between text-sm font-medium text-foreground/80",
                                         span { "Tags" }
                                         if selected_tag.is_some() {
-                                            button { r#type: "button", class: "text-xs text-primary hover:underline", onclick: move |_| state.selected_tag.set(None), "Clear" }
+                                            button { r#type: "button", class: "text-xs text-primary hover:underline cursor-pointer", onclick: move |_| state.selected_tag.set(None), "Clear" }
                                         }
                                     }
                                     div { class: "flex-1 min-h-0 overflow-y-auto px-2 pb-2 space-y-2",
@@ -348,7 +460,7 @@ pub fn Home() -> Element {
                                                 rsx! {
                                                     button {
                                                         r#type: "button",
-                                                        class: if is_sel { "w-full flex items-center justify-between px-2 py-1 rounded-md text-sm bg-sidebar-accent" } else { "w-full flex items-center justify-between px-2 py-1 rounded-md text-sm hover:bg-sidebar-accent/60" },
+                                                        class: if is_sel { "w-full flex items-center justify-between px-2 py-1 rounded-md text-sm bg-sidebar-accent cursor-pointer" } else { "w-full flex items-center justify-between px-2 py-1 rounded-md text-sm hover:bg-sidebar-accent/60 cursor-pointer" },
                                                         onclick: move |_| state.selected_tag.set(if is_sel { None } else { Some(tname.clone()) }),
                                                         span { class: "text-primary font-mono", "#{tag.name}" }
                                                         span { class: "text-xs text-muted-foreground", "{tag.count}" }
@@ -363,7 +475,7 @@ pub fn Home() -> Element {
                                                     {
                                                         let open_p = n.path.clone();
                                                         rsx! {
-                                                            button { r#type: "button", class: "w-full text-left px-2 py-1 rounded text-sm hover:bg-sidebar-accent/60 truncate", onclick: move |_| state.open_note(open_p.clone()), "{n.title}" }
+                                                            button { r#type: "button", class: "w-full text-left px-2 py-1 rounded text-sm hover:bg-sidebar-accent/60 truncate cursor-pointer", onclick: move |_| state.open_note(open_p.clone()), "{n.title}" }
                                                         }
                                                     }
                                                 }
@@ -373,6 +485,29 @@ pub fn Home() -> Element {
                                 }
                             },
                         }
+
+                        // Sidebar Bottom Footer (matches Desktop left_sidebar.rs)
+                        div { class: "h-10 shrink-0 border-t border-sidebar-border px-2.5 flex items-center justify-between text-xs text-muted-foreground",
+                            span { class: "font-medium text-foreground/85 truncate",
+                                {vault_name.clone().unwrap_or_else(|| "Vault".to_string())}
+                            }
+                            div { class: "flex items-center gap-0.5 shrink-0",
+                                button {
+                                    r#type: "button",
+                                    title: "About Orynthia",
+                                    class: "h-8 w-8 rounded inline-flex items-center justify-center hover:bg-sidebar-accent hover:text-foreground cursor-pointer",
+                                    onclick: move |_| state.about_open.set(true),
+                                    HelpCircleIcon { size: 16 }
+                                }
+                                button {
+                                    r#type: "button",
+                                    title: "Settings",
+                                    class: "h-8 w-8 rounded inline-flex items-center justify-center hover:bg-sidebar-accent hover:text-foreground cursor-pointer",
+                                    onclick: move |_| state.open_settings_tab(),
+                                    SettingsIcon { size: 16 }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -381,21 +516,26 @@ pub fn Home() -> Element {
                     match page {
                         ActivePage::Graph => rsx! { GraphView {} },
                         ActivePage::Canvas => rsx! { CanvasView {} },
+                        ActivePage::DbBuilder => rsx! { DbBuilderView {} },
+                        ActivePage::Settings => rsx! { SettingsView {} },
                         ActivePage::Workspace => rsx! {
-                            div { class: "h-10 shrink-0 px-3 flex items-center justify-between text-xs",
+                            div { class: "h-10 shrink-0 px-3.5 flex items-center justify-between text-xs select-none",
                                 div { class: "flex items-center gap-2 text-muted-foreground min-w-0",
                                     div { class: "flex items-center gap-0.5",
-                                        button { r#type: "button", disabled: !can_prev, class: "h-6 w-6 rounded inline-flex items-center justify-center hover:bg-accent disabled:opacity-35", onclick: move |_| if can_prev { state.select_tab(active_idx - 1); }, ArrowLeftIcon { size: 16 } }
-                                        button { r#type: "button", disabled: !can_next, class: "h-6 w-6 rounded inline-flex items-center justify-center hover:bg-accent disabled:opacity-35", onclick: move |_| if can_next { state.select_tab(active_idx + 1); }, ArrowRightIcon { size: 16 } }
+                                        button { r#type: "button", disabled: !can_prev, title: "Navigate back", class: "h-7 w-7 rounded inline-flex items-center justify-center hover:bg-accent disabled:opacity-35 cursor-pointer disabled:cursor-default", onclick: move |_| if can_prev { state.select_tab(active_idx - 1); }, ArrowLeftIcon { size: 16 } }
+                                        button { r#type: "button", disabled: !can_next, title: "Navigate forward", class: "h-7 w-7 rounded inline-flex items-center justify-center hover:bg-accent disabled:opacity-35 cursor-pointer disabled:cursor-default", onclick: move |_| if can_next { state.select_tab(active_idx + 1); }, ArrowRightIcon { size: 16 } }
                                     }
                                     if let Some(note) = &active_note {
                                         {
                                             let old_p = note.path.clone();
                                             let old_p_blur = note.path.clone();
+                                            let bm_p = note.path.clone();
+                                            let is_bm = state.is_bookmarked(&note.path);
+                                            let note_rel = note.path.clone();
                                             rsx! {
                                                 input {
                                                     r#type: "text",
-                                                    class: "min-w-28 max-w-64 rounded px-1.5 py-0.5 bg-transparent hover:bg-muted/60 focus:bg-muted/80 focus:ring-1 focus:ring-primary text-xs font-medium text-foreground/90 outline-none",
+                                                    class: "min-w-28 max-w-64 h-7 rounded px-2 bg-transparent hover:bg-muted/60 focus:bg-muted/80 focus:ring-1 focus:ring-primary text-xs font-medium text-foreground/90 outline-none",
                                                     value: "{title_draft}",
                                                     oninput: move |e| {
                                                         let val = e.value();
@@ -408,7 +548,31 @@ pub fn Home() -> Element {
                                                         tracked_path.set(None);
                                                     },
                                                 }
-                                                span { class: "text-[10px] px-1.5 py-0 rounded border border-border", "{note.kind.badge_label()}" }
+                                                Badge { variant: BadgeVariant::Outline, "{note.kind.badge_label()}" }
+                                                button {
+                                                    r#type: "button",
+                                                    title: "Bookmark note",
+                                                    class: if is_bm { "h-7 w-7 rounded inline-flex items-center justify-center text-amber-400 hover:bg-accent cursor-pointer" } else { "h-7 w-7 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent cursor-pointer" },
+                                                    onclick: move |_| state.toggle_bookmark(&bm_p),
+                                                    StarIcon { size: 14 }
+                                                }
+                                                if note.kind == DocumentKind::Markdown {
+                                                    Button {
+                                                        variant: ButtonVariant::Ghost,
+                                                        size: ButtonSize::Sm,
+                                                        class: "h-7 px-2 text-[11px] text-muted-foreground hover:text-foreground gap-1",
+                                                        title: "Add this note to Canvas",
+                                                        onclick: move |_| {
+                                                            state.add_node_to_active_canvas(
+                                                                mindvault_core::CanvasNodeKind::File { file: note_rel.clone() },
+                                                                300.0,
+                                                                220.0,
+                                                            );
+                                                        },
+                                                        NetworkIcon { size: 12 }
+                                                        "Canvas"
+                                                    }
+                                                }
                                             }
                                         }
                                     } else {
@@ -417,10 +581,100 @@ pub fn Home() -> Element {
                                 }
 
                                 if active_note.is_some() {
-                                    div { class: "flex items-center gap-1",
-                                        button { r#type: "button", class: if mode == EditorMode::Hybrid { "h-6 px-2 rounded-md text-xs bg-accent" } else { "h-6 px-2 rounded-md text-xs text-muted-foreground hover:bg-accent" }, onclick: move |_| state.editor_mode.set(EditorMode::Hybrid), "Preview" }
-                                        button { r#type: "button", class: if mode == EditorMode::Split { "h-6 px-2 rounded-md text-xs bg-accent" } else { "h-6 px-2 rounded-md text-xs text-muted-foreground hover:bg-accent" }, onclick: move |_| state.editor_mode.set(EditorMode::Split), "Split" }
-                                        button { r#type: "button", class: if mode == EditorMode::Source { "h-6 px-2 rounded-md text-xs bg-accent" } else { "h-6 px-2 rounded-md text-xs text-muted-foreground hover:bg-accent" }, onclick: move |_| state.editor_mode.set(EditorMode::Source), "Source" }
+                                    div { class: "flex items-center gap-1 shrink-0",
+                                        Button {
+                                            variant: if mode == EditorMode::Hybrid { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                                            size: ButtonSize::Sm,
+                                            class: if mode == EditorMode::Hybrid { "h-7 w-7 p-0 text-primary" } else { "h-7 w-7 p-0 text-muted-foreground" },
+                                            title: "Live Preview",
+                                            onclick: move |_| state.editor_mode.set(EditorMode::Hybrid),
+                                            BookOpenIcon { size: 15 }
+                                        }
+                                        Button {
+                                            variant: if mode == EditorMode::Split { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                                            size: ButtonSize::Sm,
+                                            class: if mode == EditorMode::Split { "h-7 w-7 p-0 text-primary" } else { "h-7 w-7 p-0 text-muted-foreground" },
+                                            title: "Split View",
+                                            onclick: move |_| state.editor_mode.set(EditorMode::Split),
+                                            ColumnsIcon { size: 15 }
+                                        }
+                                        Button {
+                                            variant: if mode == EditorMode::Source { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                                            size: ButtonSize::Sm,
+                                            class: if mode == EditorMode::Source { "h-7 w-7 p-0 text-primary" } else { "h-7 w-7 p-0 text-muted-foreground" },
+                                            title: "Source Mode",
+                                            onclick: move |_| state.editor_mode.set(EditorMode::Source),
+                                            CodeIcon { size: 15 }
+                                        }
+                                        div { class: "h-4 w-px bg-border/70 mx-0.5" }
+                                        Button {
+                                            variant: if (state.find_in_note_open)() { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                                            size: ButtonSize::Sm,
+                                            class: "h-7 w-7 p-0 text-muted-foreground",
+                                            title: "Find & Replace in Note",
+                                            onclick: move |_| {
+                                                let next = !(state.find_in_note_open)();
+                                                state.find_in_note_open.set(next);
+                                                state.find_replace_open.set(next);
+                                            },
+                                            SearchIcon { size: 14 }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // In-Note Find & Replace Bar
+                            if (state.find_in_note_open)() && active_note.is_some() {
+                                {
+                                    let q_find = (state.find_in_note_query)();
+                                    let match_count = if q_find.trim().is_empty() {
+                                        0usize
+                                    } else {
+                                        content_str.to_ascii_lowercase().matches(&q_find.to_ascii_lowercase()).count()
+                                    };
+                                    rsx! {
+                                        div { class: "shrink-0 border-y border-border bg-muted/30 px-3 py-1.5 flex items-center gap-2 text-xs",
+                                            input {
+                                                r#type: "text",
+                                                placeholder: "Find in note...",
+                                                value: "{q_find}",
+                                                class: "h-7 w-48 rounded border border-border bg-background px-2 text-xs outline-none focus:border-primary",
+                                                oninput: move |e| state.find_in_note_query.set(e.value()),
+                                            }
+                                            span { class: "text-[11px] text-muted-foreground font-mono", "{match_count} matches" }
+                                            if (state.find_replace_open)() {
+                                                input {
+                                                    r#type: "text",
+                                                    placeholder: "Replace with...",
+                                                    value: "{(state.find_replace_text)()}",
+                                                    class: "h-7 w-40 rounded border border-border bg-background px-2 text-xs outline-none focus:border-primary",
+                                                    oninput: move |e| state.find_replace_text.set(e.value()),
+                                                }
+                                                button {
+                                                    r#type: "button",
+                                                    class: "h-7 px-2 rounded border border-border hover:bg-accent cursor-pointer",
+                                                    onclick: move |_| {
+                                                        let q_cur = (state.find_in_note_query)();
+                                                        if !q_cur.is_empty() {
+                                                            if let Some(n) = state.active_note() {
+                                                                let rep = (state.find_replace_text)();
+                                                                state.update_active_content(n.content.replace(&q_cur, &rep));
+                                                            }
+                                                        }
+                                                    },
+                                                    "Replace all"
+                                                }
+                                            }
+                                            button {
+                                                r#type: "button",
+                                                class: "ml-auto h-6 w-6 rounded inline-flex items-center justify-center hover:bg-accent cursor-pointer",
+                                                onclick: move |_| {
+                                                    state.find_in_note_open.set(false);
+                                                    state.find_replace_open.set(false);
+                                                },
+                                                CloseIcon { size: 12 }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -428,17 +682,115 @@ pub fn Home() -> Element {
                             if active_note.is_some() {
                                 DocumentView {}
                             } else {
-                                div { class: "flex-1 flex items-center justify-center p-6 min-h-0",
-                                    div { class: "w-full max-w-xs space-y-4 text-center",
-                                        div { class: "flex flex-col items-center gap-1.5",
-                                            img { src: crate::APP_LOGO, alt: "Orynthia", class: "h-8 w-8 rounded-lg" }
-                                            h1 { class: "text-base font-semibold", "Orynthia Web" }
+                                // Desktop-Identical New Tab Launcher (no shortcut badges)
+                                div { class: "flex-1 flex items-center justify-center p-6 min-h-0 overflow-y-auto",
+                                    div { class: "w-full max-w-xl space-y-6",
+                                        div { class: "flex items-center gap-3",
+                                            img { src: crate::APP_LOGO, alt: "Orynthia", class: "h-9 w-9 rounded-xl shadow-sm" }
+                                            div {
+                                                h1 { class: "text-base font-semibold tracking-tight",
+                                                    {vault_name.clone().unwrap_or_else(|| "Orynthia Web".to_string())}
+                                                }
+                                                p { class: "text-xs text-muted-foreground",
+                                                    "{notes.len()} documents in browser vault"
+                                                }
+                                            }
                                         }
-                                        div { class: "space-y-1 text-left",
-                                            button { r#type: "button", class: "w-full rounded-lg px-3 py-2 flex items-center gap-2.5 text-xs hover:bg-accent/60", onclick: move |_| state.create_untitled_note(), FilePlusIcon { size: 16, class: "text-primary" } "New note" }
-                                            button { r#type: "button", class: "w-full rounded-lg px-3 py-2 flex items-center gap-2.5 text-xs hover:bg-accent/60", onclick: move |_| state.create_untitled_canvas(), NetworkIcon { size: 16, class: "text-primary" } "New canvas" }
-                                            button { r#type: "button", class: "w-full rounded-lg px-3 py-2 flex items-center gap-2.5 text-xs hover:bg-accent/60", onclick: move |_| { state.left_sidebar_open.set(true); state.left_panel.set(LeftPanel::Search); }, SearchIcon { size: 16, class: "text-muted-foreground" } "Search vault" }
-                                            button { r#type: "button", class: "w-full rounded-lg px-3 py-2 flex items-center gap-2.5 text-xs hover:bg-accent/60", onclick: move |_| state.active_page.set(ActivePage::Graph), NetworkIcon { size: 16, class: "text-muted-foreground" } "Knowledge graph" }
+
+                                        div { class: "grid grid-cols-2 gap-2.5",
+                                            button {
+                                                r#type: "button",
+                                                class: "group rounded-xl border border-border bg-card/60 hover:bg-accent/50 hover:border-primary/40 p-3.5 text-left transition-all cursor-pointer flex items-start gap-3",
+                                                onclick: move |_| state.create_untitled_note(),
+                                                div { class: "h-8 w-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0",
+                                                    FilePlusIcon { size: 16 }
+                                                }
+                                                div { class: "min-w-0",
+                                                    div { class: "text-xs font-semibold text-foreground", "New Note" }
+                                                    div { class: "text-[11px] text-muted-foreground mt-0.5", "Markdown document with WikiLinks" }
+                                                }
+                                            }
+                                            button {
+                                                r#type: "button",
+                                                class: "group rounded-xl border border-border bg-card/60 hover:bg-accent/50 hover:border-primary/40 p-3.5 text-left transition-all cursor-pointer flex items-start gap-3",
+                                                onclick: move |_| state.create_untitled_canvas(),
+                                                div { class: "h-8 w-8 rounded-lg bg-emerald-500/10 text-emerald-400 flex items-center justify-center shrink-0",
+                                                    NetworkIcon { size: 16 }
+                                                }
+                                                div { class: "min-w-0",
+                                                    div { class: "text-xs font-semibold text-foreground", "New Canvas" }
+                                                    div { class: "text-[11px] text-muted-foreground mt-0.5", "Infinite spatial board, frames & nodes" }
+                                                }
+                                            }
+                                            button {
+                                                r#type: "button",
+                                                class: "group rounded-xl border border-border bg-card/60 hover:bg-accent/50 hover:border-primary/40 p-3.5 text-left transition-all cursor-pointer flex items-start gap-3",
+                                                onclick: move |_| state.create_untitled_db_schema(),
+                                                div { class: "h-8 w-8 rounded-lg bg-sky-500/10 text-sky-400 flex items-center justify-center shrink-0",
+                                                    CodeIcon { size: 16 }
+                                                }
+                                                div { class: "min-w-0",
+                                                    div { class: "text-xs font-semibold text-foreground", "New Database" }
+                                                    div { class: "text-[11px] text-muted-foreground mt-0.5", "Visual ERD for SQL, PostgreSQL & Mongoose" }
+                                                }
+                                            }
+                                            button {
+                                                r#type: "button",
+                                                class: "group rounded-xl border border-border bg-card/60 hover:bg-accent/50 hover:border-primary/40 p-3.5 text-left transition-all cursor-pointer flex items-start gap-3",
+                                                onclick: move |_| state.open_db_builder_tab(),
+                                                div { class: "h-8 w-8 rounded-lg bg-violet-500/10 text-violet-400 flex items-center justify-center shrink-0",
+                                                    CodeIcon { size: 16 }
+                                                }
+                                                div { class: "min-w-0",
+                                                    div { class: "text-xs font-semibold text-foreground", "Database Studio" }
+                                                    div { class: "text-[11px] text-muted-foreground mt-0.5", "Bidirectional SQL & ERD designer" }
+                                                }
+                                            }
+                                        }
+
+                                        // Quick Actions Row (wider Search Vault + Settings, no shortcut badges)
+                                        div { class: "flex items-center gap-2",
+                                            button {
+                                                r#type: "button",
+                                                class: "flex-1 min-w-48 inline-flex items-center gap-2 rounded-lg border border-border bg-muted/20 hover:bg-accent/60 px-3.5 py-2 text-xs text-foreground cursor-pointer transition-colors",
+                                                onclick: move |_| {
+                                                    state.left_sidebar_open.set(true);
+                                                    state.left_panel.set(LeftPanel::Search);
+                                                },
+                                                SearchIcon { size: 13, class: "text-muted-foreground" }
+                                                "Search Vault"
+                                            }
+                                            button {
+                                                r#type: "button",
+                                                class: "inline-flex items-center gap-2 rounded-lg border border-border bg-muted/20 hover:bg-accent/60 px-3 py-2 text-xs text-foreground cursor-pointer transition-colors shrink-0",
+                                                onclick: move |_| state.open_settings_tab(),
+                                                SettingsIcon { size: 13, class: "text-muted-foreground" }
+                                                "Settings"
+                                            }
+                                        }
+
+                                        if !recent_list.is_empty() {
+                                            div { class: "space-y-2",
+                                                p { class: "text-[11px] font-semibold uppercase tracking-wider text-muted-foreground",
+                                                    "Recent Notes"
+                                                }
+                                                div { class: "rounded-xl border border-border/70 bg-card/30 divide-y divide-border/50",
+                                                    for rn in recent_list {
+                                                        {
+                                                            let rp = rn.path.clone();
+                                                            rsx! {
+                                                                button {
+                                                                    r#type: "button",
+                                                                    class: "w-full px-3.5 py-2 flex items-center justify-between text-xs text-foreground hover:bg-accent/50 transition-colors cursor-pointer text-left",
+                                                                    onclick: move |_| state.open_note(rp.clone()),
+                                                                    span { class: "truncate font-medium", "{rn.title}" }
+                                                                    span { class: "text-[10px] font-mono text-muted-foreground shrink-0 ml-2", "{rn.path}" }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -447,16 +799,10 @@ pub fn Home() -> Element {
                     }
                 }
 
-                // Right Metadata Sidebar
+                // Right Metadata Sidebar (closed by default, 264px matching Desktop)
                 if right_open {
-                    aside { class: "w-[268px] shrink-0 border-l border-sidebar-border bg-sidebar text-sidebar-foreground flex flex-col min-h-0 select-none",
-                        div { class: "h-10 px-2.5 border-b border-sidebar-border flex items-center gap-1.5",
-                            button { r#type: "button", title: "Backlinks", class: if right_panel == RightPanel::Backlinks { "h-7 w-7 rounded inline-flex items-center justify-center bg-sidebar-accent" } else { "h-7 w-7 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60" }, onclick: move |_| state.right_panel.set(RightPanel::Backlinks), LinkIcon { size: 16 } }
-                            button { r#type: "button", title: "Outgoing links", class: if right_panel == RightPanel::Outgoing { "h-7 w-7 rounded inline-flex items-center justify-center bg-sidebar-accent" } else { "h-7 w-7 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60" }, onclick: move |_| state.right_panel.set(RightPanel::Outgoing), LinkOutIcon { size: 16 } }
-                            button { r#type: "button", title: "Properties", class: if right_panel == RightPanel::Properties { "h-7 w-7 rounded inline-flex items-center justify-center bg-sidebar-accent" } else { "h-7 w-7 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60" }, onclick: move |_| state.right_panel.set(RightPanel::Properties), TagIcon { size: 16 } }
-                            button { r#type: "button", title: "Outline", class: if right_panel == RightPanel::Outline { "h-7 w-7 rounded inline-flex items-center justify-center bg-sidebar-accent" } else { "h-7 w-7 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60" }, onclick: move |_| state.right_panel.set(RightPanel::Outline), ListTreeIcon { size: 16 } }
-                        }
-                        div { class: "flex-1 overflow-y-auto p-2.5 space-y-2 text-sm",
+                    aside { class: "w-[264px] shrink-0 border-l border-sidebar-border bg-sidebar text-sidebar-foreground flex flex-col min-h-0 select-none",
+                        div { class: "flex-1 overflow-y-auto p-3 space-y-2 text-sm",
                             match right_panel {
                                 RightPanel::Backlinks => {
                                     let items = cur_path.as_deref().map(|p| state.backlinks_for(p)).unwrap_or_default();
@@ -471,7 +817,7 @@ pub fn Home() -> Element {
                                             for (bp, btitle) in items {
                                                 {
                                                     let open_p = bp.clone();
-                                                    rsx! { button { r#type: "button", class: "w-full text-left px-2 py-1 rounded hover:bg-sidebar-accent/60 truncate", onclick: move |_| state.open_note(open_p.clone()), "{btitle}" } }
+                                                    rsx! { button { r#type: "button", class: "w-full text-left px-2 py-1 rounded hover:bg-sidebar-accent/60 truncate cursor-pointer", onclick: move |_| state.open_note(open_p.clone()), "{btitle}" } }
                                                 }
                                             }
                                         }
@@ -490,7 +836,7 @@ pub fn Home() -> Element {
                                             for link in items {
                                                 {
                                                     let tgt = link.clone();
-                                                    rsx! { button { r#type: "button", class: "w-full text-left px-2 py-1 rounded hover:bg-sidebar-accent/60 text-primary truncate", onclick: move |_| state.open_wikilink(&tgt), "[[{link}]]" } }
+                                                    rsx! { button { r#type: "button", class: "w-full text-left px-2 py-1 rounded hover:bg-sidebar-accent/60 text-primary truncate cursor-pointer", onclick: move |_| state.open_wikilink(&tgt), "[[{link}]]" } }
                                                 }
                                             }
                                         }
@@ -548,20 +894,65 @@ pub fn Home() -> Element {
                 }
             }
 
+            // Bottom Status Bar (Desktop Parity)
             footer { class: "h-6 shrink-0 border-t border-border/60 bg-background px-3 flex items-center justify-between text-[11px] text-muted-foreground/80 select-none",
-                span { class: "font-medium text-foreground/80",
-                    {
-                        let vname = vault_name.as_deref().unwrap_or("Vault");
-                        if (state.indexeddb_ready)() {
-                            format!("Orynthia Web · {vname} · IndexedDB")
-                        } else {
-                            format!("Orynthia Web · {vname} · Local Storage")
+                div { class: "flex items-center gap-3",
+                    span { class: "font-medium text-foreground/80",
+                        {
+                            let vname = vault_name.as_deref().unwrap_or("Vault");
+                            let store = if (state.indexeddb_ready)() { "IndexedDB" } else { "Local" };
+                            format!("Orynthia Web · {vname} · {store}")
                         }
                     }
+                    if let Some(msg) = (state.status_message)() {
+                        span { class: "text-primary", "{msg}" }
+                    }
                 }
-                div { class: "flex items-center gap-3",
-                    span { "{words} words" }
+                div { class: "flex items-center gap-4",
+                    if active_note.is_some() {
+                        span { "{lines} lines" }
+                        button {
+                            r#type: "button",
+                            class: "hover:text-foreground cursor-pointer",
+                            onclick: move |_| state.word_wrap.set(!(state.word_wrap)()),
+                            if (state.word_wrap)() { "Wrap: On" } else { "Wrap: Off" }
+                        }
+                    }
+                    span { "{words} words · {chars} chars" }
+                    span { "{(state.editor_font_size)()}px" }
                     span { if dark { "Dark theme" } else { "Light theme" } }
+                }
+            }
+
+            // About Orynthia Dialog (replaces separate Desktop About window)
+            Dialog {
+                open: (state.about_open)(),
+                on_open_change: move |open| state.about_open.set(open),
+                DialogOverlay {
+                    dismiss: DismissBehavior {
+                        escape_key: true,
+                        outside_pointer: true,
+                        focus_outside: false,
+                    },
+                }
+                DialogContent {
+                    class: "w-full max-w-sm rounded-xl border border-border bg-card p-6 shadow-2xl space-y-4 text-center",
+                    div { class: "flex flex-col items-center gap-2",
+                        img { src: crate::APP_LOGO, alt: "Orynthia", class: "h-12 w-12 rounded-xl" }
+                        DialogTitle { class: "text-base font-semibold", "Orynthia Web" }
+                        Badge { variant: BadgeVariant::Secondary, "v{env!(\"CARGO_PKG_VERSION\")}" }
+                    }
+                    DialogDescription { class: "text-xs text-muted-foreground leading-relaxed",
+                        "Local-first Markdown workspace, infinite vector canvas, visual database ERD studio, and knowledge graph built purely in Rust & WebAssembly."
+                    }
+                    div { class: "pt-1",
+                        Button {
+                            variant: ButtonVariant::Primary,
+                            size: ButtonSize::Sm,
+                            onclick: move |_| state.about_open.set(false),
+                            "Close"
+                        }
+                    }
                 }
             }
         }

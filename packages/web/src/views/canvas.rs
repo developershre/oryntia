@@ -1,4 +1,5 @@
 use dioxus::html::geometry::WheelDelta;
+use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 use mindvault_core::{
     edge_svg_path, ArrowKind, CanvasDocument, CanvasEdge, CanvasNode, CanvasNodeKind, DocumentKind,
@@ -9,6 +10,7 @@ use ui::icons::{
     FrameIcon, HandIcon, OvalIcon, PlusIcon, RectangleIcon, SlashIcon, TypeIcon,
 };
 
+use super::canvas_cards::{WebNoteCardNode, WebSchemaCardNode};
 use crate::state::{ActivePage, WebState};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,7 +47,10 @@ enum DragAction {
     },
     MovingNode {
         node_id: String,
+        start_client: Vec2,
         last_client: Vec2,
+        moved: bool,
+        allow_open: bool,
     },
     ResizingNode {
         node_id: String,
@@ -360,14 +365,30 @@ pub fn CanvasView() -> Element {
                                 pan.set(Vec2::new(p.x + (curr.x - last_client.x), p.y + (curr.y - last_client.y)));
                                 drag_action.set(DragAction::Panning { last_client: curr });
                             }
-                            DragAction::MovingNode { node_id, last_client } => {
-                                let dx = (curr.x - last_client.x) / z;
-                                let dy = (curr.y - last_client.y) / z;
-                                if let Some(node) = doc.write().node_by_id_mut(&node_id) {
-                                    node.x += dx;
-                                    node.y += dy;
+                            DragAction::MovingNode {
+                                node_id,
+                                start_client,
+                                last_client,
+                                moved,
+                                allow_open,
+                            } => {
+                                if !moved && curr.distance(start_client) <= 4.0 {
+                                    // Preserve single-click intent against tiny jitter
+                                } else {
+                                    let dx = (curr.x - last_client.x) / z;
+                                    let dy = (curr.y - last_client.y) / z;
+                                    if let Some(node) = doc.write().node_by_id_mut(&node_id) {
+                                        node.x += dx;
+                                        node.y += dy;
+                                    }
+                                    drag_action.set(DragAction::MovingNode {
+                                        node_id,
+                                        start_client,
+                                        last_client: curr,
+                                        moved: true,
+                                        allow_open,
+                                    });
                                 }
-                                drag_action.set(DragAction::MovingNode { node_id, last_client: curr });
                             }
                             DragAction::ResizingNode { node_id, handle, last_client } => {
                                 let dx = (curr.x - last_client.x) / z;
@@ -398,7 +419,26 @@ pub fn CanvasView() -> Element {
                     },
                     onmouseup: move |_| {
                         match drag_action() {
-                            DragAction::MovingNode { .. } | DragAction::ResizingNode { .. } => sync_to_state(),
+                            DragAction::MovingNode { node_id, moved, allow_open, .. } => {
+                                if !moved && allow_open {
+                                    let open_kind = doc.read().node_by_id(&node_id).map(|n| n.kind.clone());
+                                    drag_action.set(DragAction::None);
+                                    match open_kind {
+                                        Some(CanvasNodeKind::File { file }) => {
+                                            state.open_wikilink(&file);
+                                            return;
+                                        }
+                                        Some(CanvasNodeKind::Schema { .. }) => {
+                                            state.open_db_builder_tab();
+                                            return;
+                                        }
+                                        _ => {}
+                                    }
+                                } else if moved {
+                                    sync_to_state();
+                                }
+                            }
+                            DragAction::ResizingNode { .. } => sync_to_state(),
                             DragAction::CreatingShape { tool: t, start_world, curr_world, .. } => {
                                 if let Some((kind, dw, dh)) = shape_from_tool(t) {
                                     let rw = (curr_world.x - start_world.x).abs();
@@ -568,7 +608,11 @@ pub fn CanvasView() -> Element {
                                     g {
                                         key: "{node.id}",
                                         opacity: "{node.opacity}",
-                                        style: "cursor: move;",
+                                        style: if matches!(node.kind, CanvasNodeKind::File { .. } | CanvasNodeKind::Schema { .. }) {
+                                            "cursor: pointer;"
+                                        } else {
+                                            "cursor: move;"
+                                        },
                                         oncontextmenu: move |e: MouseEvent| {
                                             e.prevent_default(); e.stop_propagation();
                                             let c = e.client_coordinates();
@@ -587,14 +631,24 @@ pub fn CanvasView() -> Element {
                                                 _ => {
                                                     selected_edge.set(None);
                                                     selected_node.set(Some(nid.clone()));
-                                                    drag_action.set(DragAction::MovingNode { node_id: nid.clone(), last_client: pt });
+                                                    let allow_open = current_tool == CanvasTool::Select
+                                                        && e.data().trigger_button() == Some(MouseButton::Primary);
+                                                    drag_action.set(DragAction::MovingNode {
+                                                        node_id: nid.clone(),
+                                                        start_client: pt,
+                                                        last_client: pt,
+                                                        moved: false,
+                                                        allow_open,
+                                                    });
                                                 }
                                             }
                                         },
                                         ondoubleclick: move |e: MouseEvent| {
                                             e.stop_propagation();
-                                            editing_text.set(title_text.clone());
-                                            editing_node.set(Some(nid_dbl.clone()));
+                                            if !matches!(node.kind, CanvasNodeKind::File { .. } | CanvasNodeKind::Schema { .. }) {
+                                                editing_text.set(title_text.clone());
+                                                editing_node.set(Some(nid_dbl.clone()));
+                                            }
                                         },
 
                                         match &node.kind {
@@ -605,12 +659,42 @@ pub fn CanvasView() -> Element {
                                                 let pts = format!("{cx},{y} {rx},{cy} {cx},{by} {x},{cy}", rx = x + w, by = y + h);
                                                 rsx! { polygon { points: "{pts}", fill: "{fill_col}", stroke: "{border_col}", stroke_width: "{node.border_width}" } }
                                             }
+                                            CanvasNodeKind::File { file } => {
+                                                let raw_content = (state.notes)()
+                                                    .into_iter()
+                                                    .find(|n| &n.path == file)
+                                                    .map(|n| n.content);
+                                                rsx! {
+                                                    WebNoteCardNode {
+                                                        node: node.clone(),
+                                                        file: file.clone(),
+                                                        raw_content,
+                                                        is_selected: is_sel,
+                                                        dark,
+                                                        figma_blue: figma_blue.to_string(),
+                                                    }
+                                                }
+                                            },
+                                            CanvasNodeKind::Schema { title, engine, code } => rsx! {
+                                                WebSchemaCardNode {
+                                                    node: node.clone(),
+                                                    title: title.clone(),
+                                                    engine: engine.clone(),
+                                                    code: code.clone(),
+                                                    is_selected: is_sel,
+                                                    dark,
+                                                    figma_blue: figma_blue.to_string(),
+                                                }
+                                            },
                                             _ => rsx! {
                                                 rect { x: "{x}", y: "{y}", width: "{w}", height: "{h}", rx: "{radius}", ry: "{radius}", fill: "{fill_col}", stroke: "{border_col}", stroke_width: "{node.border_width}" }
                                             },
                                         }
 
-                                        if current_editing.as_deref() != Some(node.id.as_str()) && !title_text.is_empty() {
+                                        if current_editing.as_deref() != Some(node.id.as_str())
+                                            && !title_text.is_empty()
+                                            && !matches!(node.kind, CanvasNodeKind::File { .. } | CanvasNodeKind::Schema { .. })
+                                        {
                                             text {
                                                 x: "{cx}", y: "{cy + 4.0}", text_anchor: "middle",
                                                 font_size: "{node.font_size}", fill: "{text_col}", pointer_events: "none",
@@ -773,16 +857,16 @@ pub fn CanvasView() -> Element {
 
                     rsx! {
                         div { class: "absolute bottom-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1 rounded-lg border border-white/10 bg-[#2c2c2c]/95 px-2 py-1.5 shadow-2xl backdrop-blur text-zinc-200",
-                            button { r#type: "button", title: "Move (V)", class: if current_tool == CanvasTool::Select { "h-8 w-8 rounded inline-flex items-center justify-center bg-[#0d99ff] text-white" } else { "h-8 w-8 rounded inline-flex items-center justify-center hover:bg-white/10" }, onclick: move |_| { dock_menu.set(None); tool.set(CanvasTool::Select); }, ToolIcon { tool: CanvasTool::Select } }
-                            button { r#type: "button", title: "Hand (H)", class: if current_tool == CanvasTool::Pan { "h-8 w-8 rounded inline-flex items-center justify-center bg-[#0d99ff] text-white" } else { "h-8 w-8 rounded inline-flex items-center justify-center hover:bg-white/10" }, onclick: move |_| { dock_menu.set(None); tool.set(CanvasTool::Pan); }, ToolIcon { tool: CanvasTool::Pan } }
+                            button { r#type: "button", title: "Move", class: if current_tool == CanvasTool::Select { "h-8 w-8 rounded inline-flex items-center justify-center bg-[#0d99ff] text-white" } else { "h-8 w-8 rounded inline-flex items-center justify-center hover:bg-white/10" }, onclick: move |_| { dock_menu.set(None); tool.set(CanvasTool::Select); }, ToolIcon { tool: CanvasTool::Select } }
+                            button { r#type: "button", title: "Hand", class: if current_tool == CanvasTool::Pan { "h-8 w-8 rounded inline-flex items-center justify-center bg-[#0d99ff] text-white" } else { "h-8 w-8 rounded inline-flex items-center justify-center hover:bg-white/10" }, onclick: move |_| { dock_menu.set(None); tool.set(CanvasTool::Pan); }, ToolIcon { tool: CanvasTool::Pan } }
                             button { r#type: "button", title: "Frame", class: if current_tool == CanvasTool::RoundedRect { "h-8 w-8 rounded inline-flex items-center justify-center bg-[#0d99ff] text-white" } else { "h-8 w-8 rounded inline-flex items-center justify-center hover:bg-white/10" }, onclick: move |_| { dock_menu.set(None); tool.set(CanvasTool::RoundedRect); }, ToolIcon { tool: CanvasTool::RoundedRect } }
                             div { class: "relative flex items-center",
                                 button { r#type: "button", title: "Shapes", class: if matches!(current_tool, CanvasTool::Rect | CanvasTool::Ellipse | CanvasTool::Diamond) { "h-8 w-8 rounded inline-flex items-center justify-center bg-[#0d99ff] text-white" } else { "h-8 w-8 rounded inline-flex items-center justify-center hover:bg-white/10" }, onclick: move |_| { dock_menu.set(None); tool.set(shape_icon_tool); }, ToolIcon { tool: shape_icon_tool } }
                                 button { r#type: "button", class: "h-8 w-6 rounded inline-flex items-center justify-center text-zinc-400 hover:text-white", onclick: move |_| dock_menu.set(if open_menu == Some("shape") { None } else { Some("shape") }), ChevronDownIcon { size: 16 } }
                                 if open_menu == Some("shape") {
                                     div { class: "absolute bottom-11 left-0 min-w-36 rounded-lg border border-white/10 bg-[#2c2c2c] p-1 shadow-xl text-xs",
-                                        button { r#type: "button", class: "w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#0d99ff]", onclick: move |_| { last_shape_tool.set(CanvasTool::Rect); tool.set(CanvasTool::Rect); dock_menu.set(None); }, "Rectangle (R)" }
-                                        button { r#type: "button", class: "w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#0d99ff]", onclick: move |_| { last_shape_tool.set(CanvasTool::Ellipse); tool.set(CanvasTool::Ellipse); dock_menu.set(None); }, "Ellipse (O)" }
+                                        button { r#type: "button", class: "w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#0d99ff]", onclick: move |_| { last_shape_tool.set(CanvasTool::Rect); tool.set(CanvasTool::Rect); dock_menu.set(None); }, "Rectangle" }
+                                        button { r#type: "button", class: "w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#0d99ff]", onclick: move |_| { last_shape_tool.set(CanvasTool::Ellipse); tool.set(CanvasTool::Ellipse); dock_menu.set(None); }, "Ellipse" }
                                         button { r#type: "button", class: "w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#0d99ff]", onclick: move |_| { last_shape_tool.set(CanvasTool::Diamond); tool.set(CanvasTool::Diamond); dock_menu.set(None); }, "Diamond" }
                                     }
                                 }
@@ -792,12 +876,76 @@ pub fn CanvasView() -> Element {
                                 button { r#type: "button", class: "h-8 w-6 rounded inline-flex items-center justify-center text-zinc-400 hover:text-white", onclick: move |_| dock_menu.set(if open_menu == Some("conn") { None } else { Some("conn") }), ChevronDownIcon { size: 16 } }
                                 if open_menu == Some("conn") {
                                     div { class: "absolute bottom-11 left-0 min-w-32 rounded-lg border border-white/10 bg-[#2c2c2c] p-1 shadow-xl text-xs",
-                                        button { r#type: "button", class: "w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#0d99ff]", onclick: move |_| { last_conn_tool.set(CanvasTool::Line); tool.set(CanvasTool::Line); dock_menu.set(None); }, "Line (L)" }
-                                        button { r#type: "button", class: "w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#0d99ff]", onclick: move |_| { last_conn_tool.set(CanvasTool::Arrow); tool.set(CanvasTool::Arrow); dock_menu.set(None); }, "Arrow (A)" }
+                                        button { r#type: "button", class: "w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#0d99ff]", onclick: move |_| { last_conn_tool.set(CanvasTool::Line); tool.set(CanvasTool::Line); dock_menu.set(None); }, "Line" }
+                                        button { r#type: "button", class: "w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#0d99ff]", onclick: move |_| { last_conn_tool.set(CanvasTool::Arrow); tool.set(CanvasTool::Arrow); dock_menu.set(None); }, "Arrow" }
                                     }
                                 }
                             }
-                            button { r#type: "button", title: "Text (T)", class: if current_tool == CanvasTool::Text { "h-8 w-8 rounded inline-flex items-center justify-center bg-[#0d99ff] text-white" } else { "h-8 w-8 rounded inline-flex items-center justify-center hover:bg-white/10" }, onclick: move |_| { dock_menu.set(None); tool.set(CanvasTool::Text); }, ToolIcon { tool: CanvasTool::Text } }
+                            button { r#type: "button", title: "Text", class: if current_tool == CanvasTool::Text { "h-8 w-8 rounded inline-flex items-center justify-center bg-[#0d99ff] text-white" } else { "h-8 w-8 rounded inline-flex items-center justify-center hover:bg-white/10" }, onclick: move |_| { dock_menu.set(None); tool.set(CanvasTool::Text); }, ToolIcon { tool: CanvasTool::Text } }
+                            div { class: "h-6 w-px bg-white/15 mx-1" }
+                            div { class: "relative",
+                                button { r#type: "button", title: "Add Note Card to Canvas", class: "h-8 px-2 rounded text-xs font-medium hover:bg-white/10 cursor-pointer", onclick: move |_| dock_menu.set(if open_menu == Some("note") { None } else { Some("note") }), "+ Note" }
+                                if open_menu == Some("note") {
+                                    div { class: "absolute bottom-11 left-0 w-52 max-h-56 overflow-y-auto rounded-lg border border-white/10 bg-[#2c2c2c] p-1 shadow-xl text-xs",
+                                        for n in (state.notes)().into_iter().filter(|n| n.kind == DocumentKind::Markdown) {
+                                            {
+                                                let np = n.path.clone();
+                                                rsx! {
+                                                    button {
+                                                        r#type: "button",
+                                                        class: "w-full text-left px-2.5 py-1.5 rounded hover:bg-[#0d99ff] truncate cursor-pointer",
+                                                        onclick: move |_| {
+                                                            let idx_n = doc.read().nodes.len() as f64;
+                                                            let nd = CanvasNode::new(
+                                                                next_id("node"),
+                                                                CanvasNodeKind::File { file: np.clone() },
+                                                                140.0 + (idx_n % 4.0) * 40.0,
+                                                                140.0 + (idx_n % 4.0) * 40.0,
+                                                                300.0,
+                                                                220.0,
+                                                            );
+                                                            doc.write().nodes.push(nd);
+                                                            dock_menu.set(None);
+                                                            sync_to_state();
+                                                        },
+                                                        "{n.path}"
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            button {
+                                r#type: "button",
+                                title: "Add Database Schema ERD to Canvas",
+                                class: "h-8 px-2 rounded text-xs font-medium hover:bg-white/10 cursor-pointer",
+                                onclick: move |_| {
+                                    let s = (state.db_schema)();
+                                    let eng = match s.engine {
+                                        mindvault_core::db_builder::DbEngine::Sql => "sql",
+                                        mindvault_core::db_builder::DbEngine::Postgres => "postgres",
+                                        mindvault_core::db_builder::DbEngine::MongoDb => "mongodb",
+                                    }.to_string();
+                                    let idx_n = doc.read().nodes.len() as f64;
+                                    let nd = CanvasNode::new(
+                                        next_id("node"),
+                                        CanvasNodeKind::Schema {
+                                            title: s.name.clone(),
+                                            engine: eng,
+                                            code: s.generate_code(),
+                                        },
+                                        180.0 + (idx_n % 4.0) * 40.0,
+                                        160.0 + (idx_n % 4.0) * 40.0,
+                                        540.0,
+                                        320.0,
+                                    );
+                                    doc.write().nodes.push(nd);
+                                    dock_menu.set(None);
+                                    sync_to_state();
+                                },
+                                "+ DB Schema"
+                            }
                             div { class: "h-6 w-px bg-white/15 mx-1" }
                             button { r#type: "button", title: "Toggle Dot Grid", class: if show_grid { "h-8 w-8 rounded inline-flex items-center justify-center bg-[#3b3b3b] text-white" } else { "h-8 w-8 rounded inline-flex items-center justify-center text-zinc-400 hover:text-white" }, onclick: move |_| { let c = doc.read().show_grid; doc.write().show_grid = !c; sync_to_state(); }, "#" }
                         }
