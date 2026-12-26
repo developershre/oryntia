@@ -68,13 +68,13 @@ pub fn AppMenubar(props: AppMenubarProps) -> Element {
                         onclick: move |_| props.on_new_note.call(()),
                         FilePlusIcon { class: "mr-2 text-muted-foreground" }
                         "New Note"
-                        MenubarShortcut { "Ctrl+N" }
+                        MenubarShortcut { "ctrl+n" }
                     }
                     MenubarItem {
                         onclick: move |_| props.on_new_folder.call(()),
                         FolderPlusIcon { class: "mr-2 text-muted-foreground" }
                         "New Folder"
-                        MenubarShortcut { "Ctrl+Shift+N" }
+                        MenubarShortcut { "ctrl+shift+n" }
                     }
                     MenubarSeparator {}
                     MenubarItem {
@@ -86,14 +86,14 @@ pub fn AppMenubar(props: AppMenubarProps) -> Element {
                         onclick: move |_| props.on_save.call(()),
                         SaveIcon { class: "mr-2 text-muted-foreground" }
                         "Save"
-                        MenubarShortcut { "Ctrl+S" }
+                        MenubarShortcut { "ctrl+s" }
                     }
                     MenubarSeparator {}
                     MenubarItem {
                         onclick: move |_| props.on_open_settings.call(()),
                         SettingsIcon { class: "mr-2 text-muted-foreground" }
                         "Settings"
-                        MenubarShortcut { "Ctrl+," }
+                        MenubarShortcut { "ctrl+," }
                     }
                     if let Some(on_exit) = props.on_exit {
                         MenubarSeparator {}
@@ -102,7 +102,7 @@ pub fn AppMenubar(props: AppMenubarProps) -> Element {
                             onclick: move |_| on_exit.call(()),
                             LogOutIcon { class: "mr-2" }
                             "Exit"
-                            MenubarShortcut { "Alt+F4" }
+                            MenubarShortcut { "alt+f4" }
                         }
                     }
                 }
@@ -119,13 +119,13 @@ pub fn AppMenubar(props: AppMenubarProps) -> Element {
                         onclick: move |_| props.on_global_search.call(()),
                         SearchIcon { class: "mr-2 text-muted-foreground" }
                         "Search in Vault"
-                        MenubarShortcut { "Ctrl+Shift+F" }
+                        MenubarShortcut { "ctrl+shift+f" }
                     }
                     MenubarItem {
                         onclick: move |_| props.on_command_palette.call(()),
                         CommandIcon { class: "mr-2 text-muted-foreground" }
                         "Command Palette"
-                        MenubarShortcut { "Ctrl+P" }
+                        MenubarShortcut { "ctrl+p" }
                     }
                 }
             }
@@ -180,7 +180,7 @@ pub fn AppMenubar(props: AppMenubarProps) -> Element {
                         onclick: move |_| props.on_quick_switcher.call(()),
                         SearchIcon { class: "mr-2 text-muted-foreground" }
                         "Quick Switcher"
-                        MenubarShortcut { "Ctrl+O" }
+                        MenubarShortcut { "ctrl+o" }
                     }
                     MenubarItem {
                         onclick: move |_| props.on_open_graph.call(()),

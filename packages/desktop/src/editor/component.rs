@@ -165,7 +165,7 @@ pub fn MarkdownEditor(
                 div { class: "flex items-center gap-1.5",
                     button {
                         r#type: "button",
-                        title: "Undo (Ctrl+Z)",
+                        title: "Undo (ctrl+z)",
                         class: "h-6 px-2 rounded hover:bg-accent hover:text-foreground transition-colors cursor-pointer",
                         onclick: move |_| {
                             if let Some(ref b) = *bridge_for_undo.borrow() {
@@ -179,7 +179,7 @@ pub fn MarkdownEditor(
                     }
                     button {
                         r#type: "button",
-                        title: "Redo (Ctrl+Y)",
+                        title: "Redo (ctrl+y)",
                         class: "h-6 px-2 rounded hover:bg-accent hover:text-foreground transition-colors cursor-pointer",
                         onclick: move |_| {
                             if let Some(ref b) = *bridge_for_redo.borrow() {

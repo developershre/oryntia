@@ -9,6 +9,7 @@ use ui::icons::{
     PanelLeftIcon, PanelRightIcon, PlusIcon, RestoreIcon, SearchIcon, SparklesIcon, TagIcon,
 };
 
+use crate::keybindings::ShortcutAction;
 use crate::state::{ActivePage, LeftPanel, RightPanel, WorkspaceState};
 use crate::views::open_settings_window;
 
@@ -31,6 +32,7 @@ pub fn DesktopTitlebar() -> Element {
     let page = (state.active_page)();
     let tabs = (state.open_tabs)();
     let active_idx = (state.active_tab_index)();
+    let kb = (state.keybindings)();
 
     rsx! {
         header {
@@ -56,7 +58,7 @@ pub fn DesktopTitlebar() -> Element {
                                             state.create_untitled_note();
                                         },
                                         "New Note"
-                                        MenubarShortcut { "Ctrl+N" }
+                                        MenubarShortcut { "{kb.get(ShortcutAction::NewNote)}" }
                                     }
                                     MenubarItem {
                                         onclick: move |_| {
@@ -79,7 +81,7 @@ pub fn DesktopTitlebar() -> Element {
                                             state.create_untitled_folder();
                                         },
                                         "New Folder"
-                                        MenubarShortcut { "Ctrl+Shift+N" }
+                                        MenubarShortcut { "{kb.get(ShortcutAction::NewFolder)}" }
                                     }
                                     MenubarItem {
                                         onclick: move |_| state.open_vault_dialog(),
@@ -88,61 +90,61 @@ pub fn DesktopTitlebar() -> Element {
                                     MenubarItem {
                                         onclick: move |_| state.save_active_note(),
                                         "Save"
-                                        MenubarShortcut { "Ctrl+S" }
+                                        MenubarShortcut { "{kb.get(ShortcutAction::Save)}" }
                                     }
                                     MenubarSeparator {}
                                     MenubarItem {
                                         onclick: move |_| state.undo_note(),
                                         "Undo"
-                                        MenubarShortcut { "Ctrl+Z" }
+                                        MenubarShortcut { "{kb.get(ShortcutAction::Undo)}" }
                                     }
                                     MenubarItem {
                                         onclick: move |_| state.redo_note(),
                                         "Redo"
-                                        MenubarShortcut { "Ctrl+Y" }
+                                        MenubarShortcut { "{kb.get(ShortcutAction::Redo)}" }
                                     }
                                     MenubarSeparator {}
                                     MenubarItem {
                                         onclick: move |_| state.perform_edit_action("cut"),
                                         "Cut"
-                                        MenubarShortcut { "Ctrl+X" }
+                                        MenubarShortcut { "ctrl+x" }
                                     }
                                     MenubarItem {
                                         onclick: move |_| state.perform_edit_action("copy"),
                                         "Copy"
-                                        MenubarShortcut { "Ctrl+C" }
+                                        MenubarShortcut { "ctrl+c" }
                                     }
                                     MenubarItem {
                                         onclick: move |_| state.perform_edit_action("paste"),
                                         "Paste"
-                                        MenubarShortcut { "Ctrl+V" }
+                                        MenubarShortcut { "ctrl+v" }
                                     }
                                     MenubarItem {
                                         onclick: move |_| state.perform_edit_action("select_all"),
                                         "Select All"
-                                        MenubarShortcut { "Ctrl+A" }
+                                        MenubarShortcut { "{kb.get(ShortcutAction::SelectAll)}" }
                                     }
                                     MenubarSeparator {}
                                     MenubarItem {
                                         onclick: move |_| state.open_find_in_note(false),
                                         "Find in Note..."
-                                        MenubarShortcut { "Ctrl+F" }
+                                        MenubarShortcut { "{kb.get(ShortcutAction::FindInNote)}" }
                                     }
                                     MenubarItem {
                                         onclick: move |_| state.open_find_in_note(true),
                                         "Replace..."
-                                        MenubarShortcut { "Ctrl+H" }
+                                        MenubarShortcut { "{kb.get(ShortcutAction::ReplaceInNote)}" }
                                     }
                                     MenubarSeparator {}
                                     MenubarItem {
                                         onclick: move |_| state.open_db_builder_tab(),
                                         "Database Builder..."
-                                        MenubarShortcut { "Ctrl+Shift+D" }
+                                        MenubarShortcut { "{kb.get(ShortcutAction::OpenDbBuilder)}" }
                                     }
                                     MenubarItem {
                                         onclick: move |_| open_settings_window(&state, &win_menu),
                                         "Settings..."
-                                        MenubarShortcut { "Ctrl+," }
+                                        MenubarShortcut { "{kb.get(ShortcutAction::OpenSettings)}" }
                                     }
                                     MenubarItem {
                                         onclick: move |_| state.show_welcome_page.set(true),
@@ -157,7 +159,7 @@ pub fn DesktopTitlebar() -> Element {
                                         destructive: true,
                                         onclick: move |_| win_exit.close(),
                                         "Exit"
-                                        MenubarShortcut { "Alt+F4" }
+                                        MenubarShortcut { "alt+f4" }
                                     }
                                 }
                             }
@@ -317,27 +319,11 @@ pub fn DesktopTitlebar() -> Element {
             // Right: Graph, Theme, Right Sidebar Toggle, and Windows Caption Buttons
             div { class: "flex items-center h-full shrink-0",
                 div { class: "flex items-center gap-0.5 px-1.5",
-                    button {
-                        r#type: "button",
-                        title: "Database Builder (Ctrl+Shift+D)",
-                        class: if page == ActivePage::DbBuilder {
-                            "h-8 w-8 rounded inline-flex items-center justify-center bg-accent text-primary"
-                        } else {
-                            "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground"
-                        },
-                        onclick: move |_| {
-                            if page == ActivePage::DbBuilder {
-                                state.active_page.set(ActivePage::Workspace);
-                            } else {
-                                state.open_db_builder_tab();
-                            }
-                        },
-                        CodeIcon { size: 16 }
-                    }
+                    
 
                     button {
                         r#type: "button",
-                        title: "AI Assistant (Ctrl+Shift+A)",
+                        title: "AI Assistant ({kb.get(ShortcutAction::OpenAssistant)})",
                         class: if page == ActivePage::Assistant {
                             "h-8 w-8 rounded inline-flex items-center justify-center bg-accent text-primary"
                         } else {

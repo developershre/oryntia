@@ -28,6 +28,7 @@ use ui::icons::{
 
 use crate::components::titlebar::WindowCaptionControls;
 use crate::i18n::{strings, AppLanguage};
+use crate::keybindings::{KeyBinding, KeybindingsConfig, ShortcutAction};
 use crate::state::{EditorMode, SettingsEvent, WorkspaceState};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,6 +113,7 @@ pub struct SettingsWindowProps {
     pub initial_auto_reopen: bool,
     pub initial_hw_accel: bool,
     pub initial_language: AppLanguage,
+    pub initial_keybindings: KeybindingsConfig,
     pub vault: Option<VaultInfo>,
     pub stats: VaultStats,
     pub app_db: Option<VaultDatabase>,
@@ -131,6 +133,7 @@ impl PartialEq for SettingsWindowProps {
             && self.initial_auto_reopen == other.initial_auto_reopen
             && self.initial_hw_accel == other.initial_hw_accel
             && self.initial_language == other.initial_language
+            && self.initial_keybindings == other.initial_keybindings
             && self.vault == other.vault
             && self.stats == other.stats
     }
@@ -170,6 +173,7 @@ pub fn open_settings_window(state: &WorkspaceState, window: &DesktopContext) {
         initial_auto_reopen: (state.auto_reopen_vault)(),
         initial_hw_accel: (state.hardware_acceleration)(),
         initial_language: (state.language)(),
+        initial_keybindings: (state.keybindings)(),
         vault,
         stats: (state.vault_stats)(),
         app_db: (state.app_db)(),
@@ -206,6 +210,8 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
     let mut auto_reopen = use_signal(|| props.initial_auto_reopen);
     let mut hw_accel = use_signal(|| props.initial_hw_accel);
     let mut language = use_signal(|| props.initial_language);
+    let mut keybindings = use_signal(|| props.initial_keybindings.clone());
+    let mut recording_action = use_signal(|| Option::<ShortcutAction>::None);
     let mut gpu_renderer = use_signal(|| "Detecting GPU...".to_string());
     let mut status_note = use_signal(|| None::<String>);
     let mut hotkey_query = use_signal(String::new);
@@ -365,14 +371,48 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
             } else {
                 "h-screen w-screen overflow-hidden flex flex-col bg-background text-foreground select-none outline-none border border-border"
             },
-            onkeydown: move |e: KeyboardEvent| {
-                if crate::is_devtools_shortcut(&e) {
-                    e.prevent_default();
-                    crate::toggle_devtools(&win_devtools);
-                    return;
-                }
-                if e.key() == Key::Escape {
-                    win_esc.close();
+            onkeydown: {
+                let db_kb = props.app_db.clone();
+                let tx_kb = props.tx.clone();
+                move |e: KeyboardEvent| {
+                    if let Some(action) = recording_action() {
+                        e.prevent_default();
+                        e.stop_propagation();
+                        if e.key() == Key::Escape
+                            && !e.modifiers().ctrl()
+                            && !e.modifiers().alt()
+                            && !e.modifiers().shift()
+                            && !e.modifiers().meta()
+                        {
+                            recording_action.set(None);
+                            return;
+                        }
+                        if let Some(parsed) = KeyBinding::from_keyboard_event(&e) {
+                            let mut next = keybindings();
+                            let formatted = parsed.format_lower();
+                            next.set(action, &formatted);
+                            if let Some(ref db) = db_kb {
+                                let _ = db.set_setting("keybindings", &next.to_json());
+                            }
+                            let _ = tx_kb.send(SettingsEvent::KeybindingsUpdated(next.clone()));
+                            keybindings.set(next);
+                            recording_action.set(None);
+                            status_note.set(Some(format!(
+                                "Updated \"{}\" to {}",
+                                action.label(),
+                                formatted
+                            )));
+                        }
+                        return;
+                    }
+                    if crate::is_devtools_shortcut(&e) {
+                        e.prevent_default();
+                        crate::toggle_devtools(&win_devtools);
+                        return;
+                    }
+                    if e.key() == Key::Escape {
+                        win_esc.close();
+                    }
                 }
             },
 
@@ -986,47 +1026,119 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                     },
                                     SettingsSection::Hotkeys => {
                                         let hq = hotkey_query().trim().to_ascii_lowercase();
-                                        let hotkeys: Vec<(&'static str, &'static str)> = vec![
-                                            ("New note", "Ctrl + N"),
-                                            ("New folder (inline in sidebar)", "Ctrl + Shift + N"),
-                                            ("New tab", "Ctrl + T"),
-                                            ("Switch to tab 1–9", "Ctrl + 1..9"),
-                                            ("Next tab", "Ctrl + Tab"),
-                                            ("Previous tab", "Ctrl + Shift + Tab"),
-                                            ("Close current tab", "Ctrl + W"),
-                                            ("Save active note", "Ctrl + S"),
-                                            ("Navigate back", "Alt + Left"),
-                                            ("Navigate forward", "Alt + Right"),
-                                            ("Search vault / Quick switcher", "Ctrl + O"),
-                                            ("Global search", "Ctrl + Shift + F"),
-                                            ("Find in current note", "Ctrl + F"),
-                                            ("Command palette", "Ctrl + P"),
-                                            ("Toggle Reading / Source mode", "Ctrl + E"),
-                                            ("Toggle Knowledge Graph", "Ctrl + G"),
-                                            ("Toggle Left Sidebar", "Ctrl + \\"),
-                                            ("Toggle Right Sidebar", "Ctrl + Shift + \\"),
-                                            ("Open Settings window", "Ctrl + ,"),
-                                            ("Commit inline block edit", "Ctrl + Enter"),
-                                            ("Close overlay / modal", "Esc"),
+                                        let kb = keybindings();
+                                        let active_rec = recording_action();
+                                        let filtered_actions: Vec<ShortcutAction> = ShortcutAction::ALL
+                                            .iter()
+                                            .copied()
+                                            .filter(|&action| {
+                                                let keys = kb.get(action);
+                                                hq.is_empty()
+                                                    || action.label().to_ascii_lowercase().contains(&hq)
+                                                    || keys.contains(&hq)
+                                            })
+                                            .collect();
+                                        let static_hints: Vec<(&'static str, &'static str)> = vec![
+                                            ("Switch to tab 1–9", "ctrl+1..9"),
+                                            ("Close overlay / modal", "esc"),
                                         ];
-                                        let filtered_hk: Vec<_> = hotkeys
+                                        let filtered_static: Vec<_> = static_hints
                                             .into_iter()
                                             .filter(|(label, keys)| {
                                                 hq.is_empty()
                                                     || label.to_ascii_lowercase().contains(&hq)
-                                                    || keys.to_ascii_lowercase().contains(&hq)
+                                                    || keys.contains(&hq)
                                             })
                                             .collect();
+                                        let any_custom = ShortcutAction::ALL.iter().any(|&a| !kb.is_default(a));
+                                        let db_reset_all = props.app_db.clone();
+                                        let tx_reset_all = props.tx.clone();
                                         rsx! {
                                             div { class: "space-y-3",
-                                                Input {
-                                                    value: hotkey_query(),
-                                                    placeholder: "Filter hotkeys...",
-                                                    class: "h-8 text-xs",
-                                                    on_value_change: move |v| hotkey_query.set(v),
+                                                div { class: "flex items-center gap-2",
+                                                    Input {
+                                                        value: hotkey_query(),
+                                                        placeholder: "Filter hotkeys...",
+                                                        class: "h-8 text-xs flex-1",
+                                                        on_value_change: move |v| hotkey_query.set(v),
+                                                    }
+                                                    Button {
+                                                        variant: ButtonVariant::Outline,
+                                                        size: ButtonSize::Sm,
+                                                        disabled: !any_custom,
+                                                        class: "h-8 text-xs shrink-0",
+                                                        onclick: move |_| {
+                                                            let defaults = KeybindingsConfig::default();
+                                                            if let Some(ref db) = db_reset_all {
+                                                                let _ = db.set_setting("keybindings", &defaults.to_json());
+                                                            }
+                                                            let _ = tx_reset_all.send(SettingsEvent::KeybindingsUpdated(defaults.clone()));
+                                                            keybindings.set(defaults);
+                                                            recording_action.set(None);
+                                                            status_note.set(Some("All shortcuts reset to defaults.".to_string()));
+                                                        },
+                                                        "Reset all"
+                                                    }
+                                                }
+                                                if active_rec.is_some() {
+                                                    div { class: "rounded-md border border-primary/40 bg-primary/10 px-3 py-2 text-xs text-primary",
+                                                        "Press your desired key combination (e.g. ctrl+shift+k). Press esc to cancel."
+                                                    }
                                                 }
                                                 div { class: "rounded-lg border border-border/80 bg-card/40 divide-y divide-border/70 text-xs",
-                                                    for (label, keys) in filtered_hk {
+                                                    for action in filtered_actions {
+                                                        {
+                                                            let keys = kb.get(action);
+                                                            let is_rec = active_rec == Some(action);
+                                                            let is_custom = !kb.is_default(action);
+                                                            let conflicts: Vec<&'static str> = kb
+                                                                .conflicts_for(action)
+                                                                .into_iter()
+                                                                .map(|a| a.label())
+                                                                .collect();
+                                                            let conflict_text = if conflicts.is_empty() {
+                                                                None
+                                                            } else {
+                                                                Some(format!("Conflicts with: {}", conflicts.join(", ")))
+                                                            };
+                                                            let db_r = props.app_db.clone();
+                                                            let tx_r = props.tx.clone();
+                                                            rsx! {
+                                                                EditableHotkeyRow {
+                                                                    key: "hk-{action.id()}",
+                                                                    label: action.label(),
+                                                                    keys,
+                                                                    recording: is_rec,
+                                                                    customized: is_custom,
+                                                                    conflict: conflict_text,
+                                                                    on_start_record: move |_| {
+                                                                        if recording_action() == Some(action) {
+                                                                            recording_action.set(None);
+                                                                        } else {
+                                                                            recording_action.set(Some(action));
+                                                                        }
+                                                                    },
+                                                                    on_reset: move |_| {
+                                                                        let mut next = keybindings();
+                                                                        next.reset(action);
+                                                                        let restored = next.get(action);
+                                                                        if let Some(ref db) = db_r {
+                                                                            let _ = db.set_setting("keybindings", &next.to_json());
+                                                                        }
+                                                                        let _ = tx_r.send(SettingsEvent::KeybindingsUpdated(next.clone()));
+                                                                        keybindings.set(next);
+                                                                        recording_action.set(None);
+                                                                        status_note.set(Some(format!(
+                                                                            "Reset \"{}\" to {}",
+                                                                            action.label(),
+                                                                            restored
+                                                                        )));
+                                                                    },
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                    for (label, keys) in filtered_static {
                                                         HotkeyRow { label, keys }
                                                     }
                                                 }
@@ -1071,7 +1183,7 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                             }
                                             CorePluginToggleRow {
                                                 name: "Command palette",
-                                                desc: "Quick keyboard access to app actions via Ctrl + P.",
+                                                desc: "Quick keyboard access to app actions via ctrl+p.",
                                                 enabled: plug_cmd(),
                                                 on_toggle: {
                                                     let db_p = props.app_db.clone();
@@ -1224,7 +1336,7 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                                 div { class: "space-y-0.5",
                                                     div { class: "text-sm font-medium", "Enable Command Palette" }
                                                     div { class: "text-xs text-muted-foreground",
-                                                        "Open the searchable command launcher anytime with Ctrl + P."
+                                                        "Open the searchable command launcher anytime with ctrl+p."
                                                     }
                                                 }
                                                 Switch {
@@ -1329,7 +1441,7 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                                 div { class: "space-y-0.5",
                                                     div { class: "text-sm font-medium", "Search Result Limit" }
                                                     div { class: "text-xs text-muted-foreground",
-                                                        "Maximum results returned by Ctrl + O / Ctrl + Shift + F."
+                                                        "Maximum results returned by ctrl+o / ctrl+shift+f."
                                                     }
                                                 }
                                                 div { class: "flex items-center gap-1.5",
@@ -1832,7 +1944,7 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                         destructive: true,
                         onclick: move |_| win_close_ctx.close(),
                         "Close Settings"
-                        ContextMenuShortcut { "Esc" }
+                        ContextMenuShortcut { "esc" }
                     }
                 }
             }
@@ -1843,9 +1955,61 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
 #[component]
 fn HotkeyRow(label: &'static str, keys: &'static str) -> Element {
     rsx! {
-        div { class: "px-4 py-3 flex items-center justify-between",
+        div { class: "px-4 py-3 flex items-center justify-between gap-3",
             span { class: "text-sm text-foreground", "{label}" }
-            Kbd { "{keys}" }
+            Kbd { class: "lowercase", "{keys}" }
+        }
+    }
+}
+
+#[component]
+fn EditableHotkeyRow(
+    label: &'static str,
+    keys: String,
+    recording: bool,
+    customized: bool,
+    conflict: Option<String>,
+    on_start_record: EventHandler<MouseEvent>,
+    on_reset: EventHandler<MouseEvent>,
+) -> Element {
+    rsx! {
+        div { class: "px-4 py-2.5 flex items-center justify-between gap-3",
+            div { class: "min-w-0",
+                div { class: "text-sm text-foreground truncate", "{label}" }
+                if let Some(msg) = conflict {
+                    div { class: "text-[11px] text-amber-500 mt-0.5 truncate", "{msg}" }
+                }
+            }
+            div { class: "flex items-center gap-1.5 shrink-0",
+                if customized {
+                    button {
+                        r#type: "button",
+                        title: "Reset to default",
+                        class: "h-7 px-2 rounded border border-border/70 text-[11px] text-muted-foreground hover:text-foreground hover:bg-accent cursor-pointer",
+                        onclick: move |e| on_reset.call(e),
+                        "reset"
+                    }
+                }
+                button {
+                    r#type: "button",
+                    title: if recording {
+                        "Press keys to assign, or esc to cancel"
+                    } else {
+                        "Click to change shortcut"
+                    },
+                    class: if recording {
+                        "h-7 min-w-28 px-2.5 rounded border border-primary bg-primary/15 text-primary font-mono text-[11px] lowercase cursor-pointer"
+                    } else {
+                        "h-7 min-w-20 px-2.5 rounded border border-border bg-muted/50 hover:bg-accent hover:border-primary/40 text-foreground font-mono text-[11px] lowercase cursor-pointer transition-colors"
+                    },
+                    onclick: move |e| on_start_record.call(e),
+                    if recording {
+                        "press keys..."
+                    } else {
+                        "{keys}"
+                    }
+                }
+            }
         }
     }
 }

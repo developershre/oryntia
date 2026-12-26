@@ -1,5 +1,6 @@
 use dioxus::prelude::*;
 
+use crate::keybindings::ShortcutAction;
 use crate::state::{ActivePage, WorkspaceState};
 
 /// Compact bottom status bar.
@@ -16,6 +17,7 @@ pub fn StatusBar() -> Element {
     let theme_label = if (state.dark_mode)() { "Dark" } else { "Light" };
     let content = (state.active_note_content)();
     let has_note = (state.active_note_path)().is_some();
+    let kb = (state.keybindings)();
     let words = if has_note {
         content.split_whitespace().count()
     } else {
@@ -48,14 +50,14 @@ pub fn StatusBar() -> Element {
                     }
                     button {
                         r#type: "button",
-                        title: "Go to Line (Alt+G)",
+                        title: "Go to Line ({kb.get(ShortcutAction::GoToLine)})",
                         class: "hover:text-foreground cursor-pointer",
                         onclick: move |_| state.go_to_line_open.set(true),
                         "{lines} lines"
                     }
                     button {
                         r#type: "button",
-                        title: "Toggle Word Wrap (Alt+Z)",
+                        title: "Toggle Word Wrap ({kb.get(ShortcutAction::ToggleWordWrap)})",
                         class: "hover:text-foreground cursor-pointer",
                         onclick: move |_| {
                             let next = !wrap;
@@ -66,7 +68,7 @@ pub fn StatusBar() -> Element {
                     }
                 }
                 span { "{words} words · {chars} chars" }
-                span { title: "Zoom with Ctrl+= / Ctrl+- / Ctrl+0", "{font_sz}px" }
+                span { title: "Zoom with {kb.get(ShortcutAction::ZoomIn)} / {kb.get(ShortcutAction::ZoomOut)} / {kb.get(ShortcutAction::ZoomReset)}", "{font_sz}px" }
                 span { "{theme_label} theme" }
             }
         }

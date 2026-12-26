@@ -167,7 +167,7 @@ impl WebState {
         let state = Self {
             dark_mode: use_signal(|| true),
             left_sidebar_open: use_signal(|| true),
-            right_sidebar_open: use_signal(|| true),
+            right_sidebar_open: use_signal(|| false),
             left_panel: use_signal(LeftPanel::default),
             right_panel: use_signal(RightPanel::default),
             active_page: use_signal(ActivePage::default),

@@ -17,6 +17,7 @@ use ui::icons::{
 
 use crate::components::{DocumentView, LeftSidebar, RightSidebar};
 use crate::i18n::strings;
+use crate::keybindings::ShortcutAction;
 use crate::state::{ActivePage, EditorMode, LeftPanel, RightPanel, WorkspaceState};
 use crate::views::{open_settings_window, AssistantView, CanvasView, DbBuilderView, GraphView};
 
@@ -37,6 +38,7 @@ pub fn Home() -> Element {
     let mut title_draft = use_signal(String::new);
     let mut note_menu_open = use_signal(|| false);
     let tr = strings((state.language)());
+    let kb = (state.keybindings)();
 
     if tracked_title_path() != active_note {
         tracked_title_path.set(active_note.clone());
@@ -202,8 +204,8 @@ pub fn Home() -> Element {
                                                             mindvault_core::canvas::CanvasNodeKind::File {
                                                                 file: note_rel_canvas.clone(),
                                                             },
-                                                            260.0,
-                                                            150.0,
+                                                            300.0,
+                                                            220.0,
                                                         );
                                                     },
                                                     NetworkIcon { size: 12 }
@@ -297,7 +299,7 @@ pub fn Home() -> Element {
                                                     SearchIcon { size: 14, class: "text-muted-foreground shrink-0" }
                                                     "{tr.find_in_note}"
                                                 }
-                                                span { class: "text-[10px] text-muted-foreground font-mono", "Ctrl+F" }
+                                                span { class: "text-[10px] text-muted-foreground font-mono", "{kb.get(ShortcutAction::FindInNote)}" }
                                             }
 
                                             div { class: "my-1 border-t border-border/60" }
@@ -554,7 +556,7 @@ pub fn Home() -> Element {
                                                 div { class: "flex items-center gap-1.5 flex-1 max-w-xl",
                                                     button {
                                                         r#type: "button",
-                                                        title: if replace_open { "Hide Replace" } else { "Show Replace (Ctrl+H)" },
+                                                        title: if replace_open { "Hide Replace".to_string() } else { format!("Show Replace ({})", kb.get(ShortcutAction::ReplaceInNote)) },
                                                         class: "h-6 w-6 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer",
                                                         onclick: move |_| state.find_replace_open.set(!replace_open),
                                                         if replace_open {
@@ -621,7 +623,7 @@ pub fn Home() -> Element {
                                                             Button {
                                                                 variant: ButtonVariant::Ghost,
                                                                 size: ButtonSize::IconSm,
-                                                                title: "Previous match (Shift+Enter)",
+                                                                title: "Previous match (shift+enter)",
                                                                 class: "h-6 w-6 text-muted-foreground hover:text-foreground",
                                                                 onclick: move |_| {
                                                                     let prev_idx = (cur_idx + matches - 1) % matches;
@@ -794,7 +796,7 @@ pub fn Home() -> Element {
                                                                 div { class: "text-[11px] text-muted-foreground mt-0.5", "Markdown document with WikiLinks & math" }
                                                             }
                                                         }
-                                                        Kbd { class: "text-[10px] shrink-0", "Ctrl+N" }
+                                                        Kbd { class: "text-[10px] shrink-0 lowercase", "{kb.get(ShortcutAction::NewNote)}" }
                                                     }
                                                     button {
                                                         r#type: "button",
@@ -829,7 +831,7 @@ pub fn Home() -> Element {
                                                                 div { class: "text-[11px] text-muted-foreground mt-0.5", "Visual ERD page for SQL, PostgreSQL & Mongoose" }
                                                             }
                                                         }
-                                                        Kbd { class: "text-[10px] shrink-0", "Ctrl+Shift+D" }
+                                                        Kbd { class: "text-[10px] shrink-0 lowercase", "{kb.get(ShortcutAction::OpenDbBuilder)}" }
                                                     }
                                                     button {
                                                         r#type: "button",
@@ -849,32 +851,27 @@ pub fn Home() -> Element {
                                             }
 
                                             // Quick Actions Row
-                                            div { class: "flex flex-wrap items-center gap-2",
+                                            div { class: "flex items-center gap-2",
                                                 button {
                                                     r#type: "button",
-                                                    class: "inline-flex items-center gap-2 rounded-lg border border-border bg-muted/20 hover:bg-accent/60 px-3 py-1.5 text-xs text-foreground cursor-pointer transition-colors",
+                                                    class: "flex-1 min-w-48 inline-flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 hover:bg-accent/60 px-3.5 py-2 text-xs text-foreground cursor-pointer transition-colors",
                                                     onclick: move |_| {
                                                         state.left_sidebar_open.set(true);
                                                         state.left_panel.set(LeftPanel::Search);
                                                     },
-                                                    SearchIcon { size: 13, class: "text-muted-foreground" }
-                                                    "Search Vault"
-                                                    Kbd { class: "text-[10px] ml-1", "Ctrl+O" }
+                                                    span { class: "inline-flex items-center gap-2",
+                                                        SearchIcon { size: 13, class: "text-muted-foreground" }
+                                                        "Search Vault"
+                                                    }
+                                                    Kbd { class: "text-[10px] lowercase", "{kb.get(ShortcutAction::QuickSwitcher)}" }
                                                 }
                                                 button {
                                                     r#type: "button",
-                                                    class: "inline-flex items-center gap-2 rounded-lg border border-border bg-muted/20 hover:bg-accent/60 px-3 py-1.5 text-xs text-foreground cursor-pointer transition-colors",
-                                                    onclick: move |_| state.active_page.set(ActivePage::Graph),
-                                                    NetworkIcon { size: 13, class: "text-muted-foreground" }
-                                                    "Knowledge Graph"
-                                                }
-                                                button {
-                                                    r#type: "button",
-                                                    class: "inline-flex items-center gap-2 rounded-lg border border-border bg-muted/20 hover:bg-accent/60 px-3 py-1.5 text-xs text-foreground cursor-pointer transition-colors",
+                                                    class: "inline-flex items-center gap-2 rounded-lg border border-border bg-muted/20 hover:bg-accent/60 px-3 py-2 text-xs text-foreground cursor-pointer transition-colors shrink-0",
                                                     onclick: move |_| open_settings_window(&state, &win_nt),
                                                     SettingsIcon { size: 13, class: "text-muted-foreground" }
                                                     "Settings"
-                                                    Kbd { class: "text-[10px] ml-1", "Ctrl+," }
+                                                    Kbd { class: "text-[10px] ml-1 lowercase", "{kb.get(ShortcutAction::OpenSettings)}" }
                                                 }
                                             }
 
@@ -924,7 +921,7 @@ pub fn Home() -> Element {
                             state.create_untitled_note();
                         },
                         "New Note"
-                        ContextMenuShortcut { "Ctrl+N" }
+                        ContextMenuShortcut { "{kb.get(ShortcutAction::NewNote)}" }
                     }
                     ContextMenuItem {
                         onclick: move |_| {
@@ -941,7 +938,7 @@ pub fn Home() -> Element {
                     ContextMenuItem {
                         onclick: move |_| state.open_db_builder_tab(),
                         "Database Builder"
-                        ContextMenuShortcut { "Ctrl+Shift+D" }
+                        ContextMenuShortcut { "{kb.get(ShortcutAction::OpenDbBuilder)}" }
                     }
                     ContextMenuItem {
                         onclick: move |_| state.new_tab(),
@@ -955,29 +952,29 @@ pub fn Home() -> Element {
                         ContextMenuItem {
                             onclick: move |_| state.save_active_note(),
                             "Save Document"
-                            ContextMenuShortcut { "Ctrl+S" }
+                            ContextMenuShortcut { "{kb.get(ShortcutAction::Save)}" }
                         }
                     }
                     ContextMenuSeparator {}
                     ContextMenuItem {
                         onclick: move |_| state.perform_edit_action("cut"),
                         "Cut"
-                        ContextMenuShortcut { "Ctrl+X" }
+                        ContextMenuShortcut { "ctrl+x" }
                     }
                     ContextMenuItem {
                         onclick: move |_| state.perform_edit_action("copy"),
                         "Copy"
-                        ContextMenuShortcut { "Ctrl+C" }
+                        ContextMenuShortcut { "ctrl+c" }
                     }
                     ContextMenuItem {
                         onclick: move |_| state.perform_edit_action("paste"),
                         "Paste"
-                        ContextMenuShortcut { "Ctrl+V" }
+                        ContextMenuShortcut { "ctrl+v" }
                     }
                     ContextMenuItem {
                         onclick: move |_| state.perform_edit_action("select_all"),
                         "Select All"
-                        ContextMenuShortcut { "Ctrl+A" }
+                        ContextMenuShortcut { "{kb.get(ShortcutAction::SelectAll)}" }
                     }
                     ContextMenuSeparator {}
                     if active_note.is_some() {
@@ -1035,7 +1032,7 @@ pub fn Home() -> Element {
                     ContextMenuItem {
                         onclick: move |_| open_settings_window(&state, &win_settings),
                         "Settings..."
-                        ContextMenuShortcut { "Ctrl+," }
+                        ContextMenuShortcut { "{kb.get(ShortcutAction::OpenSettings)}" }
                     }
                 }
             }

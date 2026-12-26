@@ -19,6 +19,7 @@ pub const DEFAULT_LEFT_SIDEBAR_WIDTH: f64 = 256.0;
 pub const DEFAULT_RIGHT_SIDEBAR_WIDTH: f64 = 264.0;
 
 use crate::i18n::AppLanguage;
+use crate::keybindings::KeybindingsConfig;
 
 /// Events sent from the separate Settings window back to the main workspace window.
 #[derive(Debug, Clone)]
@@ -50,6 +51,7 @@ pub enum SettingsEvent {
     AiProvidersUpdated(Vec<AiProviderConfig>),
     AiActiveProvider(Option<String>),
     AiMaxChunks(usize),
+    KeybindingsUpdated(KeybindingsConfig),
     RebuildIndex,
     OptimizeDb,
 }
@@ -206,6 +208,7 @@ pub struct WorkspaceState {
     pub trigger_add_property: Signal<u64>,
     pub bookmarked_notes: Signal<HashSet<PathBuf>>,
     pub language: Signal<AppLanguage>,
+    pub keybindings: Signal<KeybindingsConfig>,
     pub graph_split_open: Signal<bool>,
     pub nav_history: Signal<Vec<PathBuf>>,
     pub nav_index: Signal<Option<usize>>,
@@ -359,6 +362,12 @@ impl WorkspaceState {
             .map(|v| AppLanguage::from_code(&v))
             .unwrap_or_default();
 
+        let initial_keybindings = app_db
+            .as_ref()
+            .and_then(|d| d.get_setting("keybindings").ok().flatten())
+            .map(|raw| KeybindingsConfig::from_json(&raw))
+            .unwrap_or_default();
+
         let initial_vaults = app_db
             .as_ref()
             .and_then(|d| d.list_vaults().ok())
@@ -382,7 +391,7 @@ impl WorkspaceState {
 
         Self {
             dark_mode: use_signal(|| initial_dark),
-            left_sidebar_open: use_signal(|| false),
+            left_sidebar_open: use_signal(|| true),
             left_sidebar_width: use_signal(|| initial_left_w),
             resizing_left_sidebar: use_signal(|| false),
             right_sidebar_open: use_signal(|| false),
@@ -449,6 +458,7 @@ impl WorkspaceState {
             trigger_add_property: use_signal(|| 0),
             bookmarked_notes: use_signal(HashSet::new),
             language: use_signal(|| initial_lang),
+            keybindings: use_signal(|| initial_keybindings),
             graph_split_open: use_signal(|| false),
             nav_history: use_signal(Vec::new),
             nav_index: use_signal(|| None),
@@ -503,6 +513,13 @@ impl WorkspaceState {
     pub fn set_language(&mut self, lang: AppLanguage) {
         self.language.set(lang);
         self.save_app_setting("language", lang.code());
+    }
+
+    /// Update custom keybindings live and persist them to `app.json` immediately.
+    pub fn set_keybindings(&mut self, cfg: KeybindingsConfig) {
+        let json = cfg.to_json();
+        self.keybindings.set(cfg);
+        self.save_app_setting("keybindings", &json);
     }
 
     /// Mark first-run onboarding as completed so future launches open directly into the workspace.
@@ -583,7 +600,7 @@ impl WorkspaceState {
                 self.outgoing_links.set(Vec::new());
                 self.active_tags.set(Vec::new());
                 self.recent_notes.set(Vec::new());
-                self.left_sidebar_open.set(false);
+                self.left_sidebar_open.set(true);
                 self.left_panel.set(LeftPanel::Explorer);
                 self.active_page.set(ActivePage::Workspace);
 
@@ -629,7 +646,7 @@ impl WorkspaceState {
 
                         self.left_sidebar_open.set(ws_data.left_open);
                         self.left_sidebar_width.set(ws_data.left_width.clamp(MIN_LEFT_SIDEBAR_WIDTH, MAX_LEFT_SIDEBAR_WIDTH));
-                        self.right_sidebar_open.set(false);
+                        self.right_sidebar_open.set(ws_data.right_open);
                         self.right_sidebar_width.set(ws_data.right_width.clamp(MIN_LEFT_SIDEBAR_WIDTH, MAX_LEFT_SIDEBAR_WIDTH));
                         self.bookmarked_notes.set(
                             ws_data.bookmarks.iter().map(PathBuf::from).collect(),
@@ -753,6 +770,7 @@ impl WorkspaceState {
                     if let Ok(tags) = database.all_tags() {
                         st.all_tags.set(tags);
                     }
+                    crate::trim_process_memory();
                 }
                 if !(st.is_dirty)() {
                     if let Some(active_rel) = (st.active_note_path)() {
@@ -1084,6 +1102,7 @@ impl WorkspaceState {
         }
         self.open_tabs.set(tabs);
         self.select_tab(next_idx);
+        crate::trim_process_memory();
     }
 
     /// Record a visited note in the Back/Forward navigation history.
@@ -1468,9 +1487,12 @@ impl WorkspaceState {
         if let Some(prev_bytes) = prev {
             if let Some(prev_content) = mindvault_core::decompress_text(&prev_bytes) {
                 let cur = (self.active_note_content)();
-                self.note_redo_stack
-                    .write()
-                    .push(mindvault_core::compress_text(&cur));
+                let mut redo = self.note_redo_stack.write();
+                if redo.len() >= 40 {
+                    redo.remove(0);
+                }
+                redo.push(mindvault_core::compress_text(&cur));
+                drop(redo);
                 self.active_note_content.set(prev_content);
                 self.is_dirty.set(true);
             }
@@ -1802,12 +1824,24 @@ impl WorkspaceState {
             }
             self.active_note_path.set(Some(rel_path));
             self.active_note_content.set(String::new());
+            self.active_note_content.write().shrink_to(0);
             self.active_doc_kind.set(kind);
             self.active_doc_editable.set(false);
             self.editing_block_id.set(None);
+            {
+                let mut u = self.note_undo_stack.write();
+                u.clear();
+                u.shrink_to_fit();
+            }
+            {
+                let mut r = self.note_redo_stack.write();
+                r.clear();
+                r.shrink_to_fit();
+            }
             self.is_dirty.set(false);
             self.active_page.set(ActivePage::Workspace);
             self.refresh_active_metadata();
+            crate::trim_process_memory();
             self.notify(format!("Opened {label}"));
             return;
         }
@@ -1822,8 +1856,16 @@ impl WorkspaceState {
                 self.active_doc_kind.set(doc.kind);
                 self.active_doc_editable.set(doc.editable);
                 self.editing_block_id.set(None);
-                self.note_undo_stack.write().clear();
-                self.note_redo_stack.write().clear();
+                {
+                    let mut u = self.note_undo_stack.write();
+                    u.clear();
+                    u.shrink_to_fit();
+                }
+                {
+                    let mut r = self.note_redo_stack.write();
+                    r.clear();
+                    r.shrink_to_fit();
+                }
                 self.is_dirty.set(false);
                 if doc.kind == DocumentKind::Canvas {
                     self.active_page.set(ActivePage::Canvas);
@@ -2192,8 +2234,7 @@ impl WorkspaceState {
             .map(|d| d.as_millis())
             .unwrap_or(0);
         let id = format!("node_{}_{}", doc.nodes.len() + 1, stamp);
-        let mut node = mindvault_core::canvas::CanvasNode::new(id, kind, 120.0 + offset, 120.0 + offset, width, height);
-        node.color = mindvault_core::canvas::CanvasColor::Indigo;
+        let node = mindvault_core::canvas::CanvasNode::new(id, kind, 120.0 + offset, 120.0 + offset, width, height);
         doc.nodes.push(node);
         self.active_note_content.set(doc.to_json());
         self.is_dirty.set(true);
@@ -3306,6 +3347,10 @@ impl WorkspaceState {
 
         let mut history = (self.assistant_messages)();
         history.push(ChatMessage::user(prompt.clone()));
+        if history.len() > 60 {
+            let excess = history.len() - 60;
+            history.drain(0..excess);
+        }
         self.assistant_messages.set(history.clone());
 
         let mut messages_sig = self.assistant_messages;

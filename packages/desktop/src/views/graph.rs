@@ -80,7 +80,7 @@ pub fn GraphView(#[props(default = false)] split_mode: bool) -> Element {
     });
 
     // Floating settings panel state (Obsidian style)
-    let mut panel_open = use_signal(|| true);
+    let mut panel_open = use_signal(|| false);
     let mut sec_filters = use_signal(|| false);
     let mut sec_display = use_signal(|| false);
     let mut sec_forces = use_signal(|| false);

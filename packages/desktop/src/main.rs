@@ -2,6 +2,7 @@ use dioxus::desktop::{use_window, Config, DesktopContext, LogicalSize, WindowBui
 use dioxus::prelude::*;
 
 use components::DesktopTitlebar;
+use keybindings::ShortcutAction;
 use state::{
     open_app_settings_db, EditorMode, LeftPanel, SettingsEvent, WorkspaceState,
     MAX_LEFT_SIDEBAR_WIDTH, MIN_LEFT_SIDEBAR_WIDTH,
@@ -18,6 +19,7 @@ use views::{open_settings_window, Home, WelcomeView};
 mod components;
 mod editor;
 mod i18n;
+mod keybindings;
 mod state;
 mod views;
 
@@ -163,7 +165,7 @@ pub(crate) fn windows_gpu_args(hw_accel: bool) -> &'static str {
     }
 }
 
-/// Ask the OS to trim unused working-set pages from the desktop process after heavy operations.
+/// Ask the OS / allocator to return unused heap pages from the desktop process after heavy operations.
 pub(crate) fn trim_process_memory() {
     #[cfg(target_os = "windows")]
     {
@@ -180,9 +182,18 @@ pub(crate) fn trim_process_memory() {
             SetProcessWorkingSetSize(proc, usize::MAX, usize::MAX);
         }
     }
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        extern "C" {
+            fn malloc_trim(pad: usize) -> std::ffi::c_int;
+        }
+        unsafe {
+            malloc_trim(0);
+        }
+    }
 }
 
-/// Returns true for standard DevTools shortcuts (`F12`, `Ctrl+Shift+I`, or `Cmd+Option+I`) in debug builds.
+/// Returns true for standard DevTools shortcuts (`f12`, `ctrl+shift+i`, or `cmd+option+i`) in debug builds.
 pub(crate) fn is_devtools_shortcut(e: &KeyboardEvent) -> bool {
     #[cfg(debug_assertions)]
     {
@@ -386,6 +397,7 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                     SettingsEvent::AiProvidersUpdated(list) => listener_state.set_ai_providers(list),
                     SettingsEvent::AiActiveProvider(id) => listener_state.set_active_ai_provider(id),
                     SettingsEvent::AiMaxChunks(n) => listener_state.set_ai_max_chunks(n),
+                    SettingsEvent::KeybindingsUpdated(cfg) => listener_state.set_keybindings(cfg),
                     SettingsEvent::RebuildIndex => listener_state.rebuild_database_index(),
                     SettingsEvent::OptimizeDb => listener_state.optimize_databases(),
                 }
@@ -523,6 +535,7 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                 let ctrl = e.modifiers().ctrl();
                 let shift = e.modifiers().shift();
                 let alt = e.modifiers().alt();
+                let kb = (state.keybindings)();
 
                 if e.key() == Key::Escape {
                     if (state.command_palette_open)() {
@@ -547,16 +560,208 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                     }
                 }
 
-                if alt && !ctrl {
-                    match e.key() {
-                        Key::Character(ref ch) if ch.eq_ignore_ascii_case("z") => {
+                // Configurable shortcuts (always matched case-insensitively / lowercase)
+                if let Some(action) = kb.match_event(&e) {
+                    match action {
+                        ShortcutAction::ZoomIn => {
                             e.prevent_default();
-                            let next = !(state.word_wrap)();
-                            state.word_wrap.set(next);
-                            state.notify(if next { "Word Wrap: On" } else { "Word Wrap: Off" });
+                            state.adjust_font_size(1);
                             return;
                         }
-                        Key::Character(ref ch) if ch.eq_ignore_ascii_case("g") => {
+                        ShortcutAction::ZoomOut => {
+                            e.prevent_default();
+                            state.adjust_font_size(-1);
+                            return;
+                        }
+                        ShortcutAction::ZoomReset => {
+                            e.prevent_default();
+                            state.reset_font_size();
+                            return;
+                        }
+                        ShortcutAction::Save => {
+                            e.prevent_default();
+                            state.save_active_note();
+                            return;
+                        }
+                        ShortcutAction::OpenDbBuilder => {
+                            e.prevent_default();
+                            state.open_db_builder_tab();
+                            return;
+                        }
+                        ShortcutAction::NewFolder => {
+                            e.prevent_default();
+                            state.create_untitled_folder();
+                            return;
+                        }
+                        ShortcutAction::NewNote => {
+                            e.prevent_default();
+                            state.create_untitled_note();
+                            return;
+                        }
+                        ShortcutAction::NewTab => {
+                            e.prevent_default();
+                            state.new_tab();
+                            return;
+                        }
+                        ShortcutAction::QuickSwitcher => {
+                            e.prevent_default();
+                            if (state.plugin_quick_switcher)() {
+                                state.left_sidebar_open.set(true);
+                                state.left_panel.set(LeftPanel::Search);
+                            } else {
+                                state.notify("Quick switcher is disabled in Settings");
+                            }
+                            return;
+                        }
+                        ShortcutAction::GlobalSearch => {
+                            e.prevent_default();
+                            state.left_sidebar_open.set(true);
+                            state.left_panel.set(LeftPanel::Search);
+                            return;
+                        }
+                        ShortcutAction::FindInNote => {
+                            e.prevent_default();
+                            state.open_find_in_note(false);
+                            return;
+                        }
+                        ShortcutAction::ReplaceInNote => {
+                            e.prevent_default();
+                            state.open_find_in_note(true);
+                            return;
+                        }
+                        ShortcutAction::SelectAll => {
+                            if (state.active_page)() == state::ActivePage::Workspace
+                                && (state.active_note_path)().is_some()
+                            {
+                                let mut st = state;
+                                spawn(async move {
+                                    let mut eval = dioxus::document::eval(
+                                        r#"
+                                        const el = document.activeElement;
+                                        const inNative = el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT' || el.isContentEditable || el.closest?.('.cm-content'));
+                                        dioxus.send(Boolean(inNative));
+                                        "#,
+                                    );
+                                    let in_native = eval.recv::<bool>().await.unwrap_or(false);
+                                    if !in_native {
+                                        st.perform_edit_action("select_all");
+                                    }
+                                });
+                            }
+                            return;
+                        }
+                        ShortcutAction::Undo => {
+                            if (state.active_note_path)().is_some() {
+                                let mut st = state;
+                                spawn(async move {
+                                    let mut eval = dioxus::document::eval(
+                                        r#"
+                                        const el = document.activeElement;
+                                        const inNative = el && (el.tagName === 'TEXTAREA' || el.isContentEditable || el.closest?.('.cm-content'));
+                                        dioxus.send(Boolean(inNative));
+                                        "#,
+                                    );
+                                    if !eval.recv::<bool>().await.unwrap_or(false) {
+                                        st.undo_note();
+                                    }
+                                });
+                            }
+                            return;
+                        }
+                        ShortcutAction::Redo => {
+                            if (state.active_note_path)().is_some() {
+                                let mut st = state;
+                                spawn(async move {
+                                    let mut eval = dioxus::document::eval(
+                                        r#"
+                                        const el = document.activeElement;
+                                        const inNative = el && (el.tagName === 'TEXTAREA' || el.isContentEditable || el.closest?.('.cm-content'));
+                                        dioxus.send(Boolean(inNative));
+                                        "#,
+                                    );
+                                    if !eval.recv::<bool>().await.unwrap_or(false) {
+                                        st.redo_note();
+                                    }
+                                });
+                            }
+                            return;
+                        }
+                        ShortcutAction::CommandPalette => {
+                            e.prevent_default();
+                            if (state.plugin_command_palette)() {
+                                cmd_query.set(String::new());
+                                cmd_selected.set(0);
+                                state.command_palette_open.set(!(state.command_palette_open)());
+                            } else {
+                                state.notify("Command palette is disabled in Settings");
+                            }
+                            return;
+                        }
+                        ShortcutAction::CloseTab => {
+                            e.prevent_default();
+                            state.close_active_tab();
+                            return;
+                        }
+                        ShortcutAction::NextTab => {
+                            e.prevent_default();
+                            state.next_tab();
+                            return;
+                        }
+                        ShortcutAction::PrevTab => {
+                            e.prevent_default();
+                            state.prev_tab();
+                            return;
+                        }
+                        ShortcutAction::OpenAssistant => {
+                            e.prevent_default();
+                            if (state.active_page)() == state::ActivePage::Assistant {
+                                state.active_page.set(state::ActivePage::Workspace);
+                            } else {
+                                state.open_assistant_tab();
+                            }
+                            return;
+                        }
+                        ShortcutAction::ToggleGraph => {
+                            e.prevent_default();
+                            if (state.active_page)() == state::ActivePage::Graph {
+                                state.active_page.set(state::ActivePage::Workspace);
+                            } else if (state.active_page)() == state::ActivePage::Workspace
+                                && (state.active_note_path)().is_some()
+                            {
+                                let next = !(state.graph_split_open)();
+                                state.graph_split_open.set(next);
+                            } else {
+                                state.active_page.set(state::ActivePage::Graph);
+                            }
+                            return;
+                        }
+                        ShortcutAction::ToggleLeftSidebar => {
+                            e.prevent_default();
+                            state.left_sidebar_open.set(!(state.left_sidebar_open)());
+                            return;
+                        }
+                        ShortcutAction::ToggleRightSidebar => {
+                            e.prevent_default();
+                            state.right_sidebar_open.set(!(state.right_sidebar_open)());
+                            return;
+                        }
+                        ShortcutAction::ToggleMode => {
+                            e.prevent_default();
+                            state.commit_block_edit();
+                            let next = if (state.editor_mode)() == EditorMode::Source {
+                                EditorMode::Hybrid
+                            } else {
+                                EditorMode::Source
+                            };
+                            state.editor_mode.set(next);
+                            return;
+                        }
+                        ShortcutAction::OpenSettings => {
+                            e.prevent_default();
+                            open_settings_window(&state, &win_for_keys);
+                            return;
+                        }
+                        ShortcutAction::GoToLine => {
                             if (state.active_note_path)().is_some() {
                                 e.prevent_default();
                                 goto_line_input.set(String::new());
@@ -564,7 +769,24 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                                 return;
                             }
                         }
-                        _ => {}
+                        ShortcutAction::ToggleWordWrap => {
+                            e.prevent_default();
+                            let next = !(state.word_wrap)();
+                            state.word_wrap.set(next);
+                            state.notify(if next { "Word Wrap: On" } else { "Word Wrap: Off" });
+                            return;
+                        }
+                        ShortcutAction::NavigateBack => {
+                            e.prevent_default();
+                            state.go_back();
+                            return;
+                        }
+                        ShortcutAction::NavigateForward => {
+                            e.prevent_default();
+                            state.go_forward();
+                            return;
+                        }
+                        ShortcutAction::CommitBlockEdit => {}
                     }
                 }
 
@@ -623,101 +845,9 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                     }
                 }
 
-                if alt && !ctrl {
-                    match e.key() {
-                        Key::ArrowLeft => {
-                            e.prevent_default();
-                            state.go_back();
-                            return;
-                        }
-                        Key::ArrowRight => {
-                            e.prevent_default();
-                            state.go_forward();
-                            return;
-                        }
-                        _ => {}
-                    }
-                }
-
-                if !ctrl {
-                    return;
-                }
-                match e.key() {
-                    Key::Character(ref ch) if ch == "=" || ch == "+" => {
-                        e.prevent_default();
-                        state.adjust_font_size(1);
-                    }
-                    Key::Character(ref ch) if ch == "-" || ch == "_" => {
-                        e.prevent_default();
-                        state.adjust_font_size(-1);
-                    }
-                    Key::Character(ref ch) if ch == "0" => {
-                        e.prevent_default();
-                        state.reset_font_size();
-                    }
-                    Key::Character(ref ch) if ch.eq_ignore_ascii_case("s") => {
-                        e.prevent_default();
-                        state.save_active_note();
-                    }
-                    Key::Character(ref ch) if ch.eq_ignore_ascii_case("d") && shift => {
-                        e.prevent_default();
-                        state.open_db_builder_tab();
-                    }
-                    Key::Character(ref ch) if ch.eq_ignore_ascii_case("n") && shift => {
-                        e.prevent_default();
-                        state.create_untitled_folder();
-                    }
-                    Key::Character(ref ch) if ch.eq_ignore_ascii_case("n") => {
-                        e.prevent_default();
-                        state.create_untitled_note();
-                    }
-                    Key::Character(ref ch) if ch.eq_ignore_ascii_case("t") => {
-                        e.prevent_default();
-                        state.new_tab();
-                    }
-                    Key::Character(ref ch) if ch.eq_ignore_ascii_case("o") => {
-                        e.prevent_default();
-                        if (state.plugin_quick_switcher)() {
-                            state.left_sidebar_open.set(true);
-                            state.left_panel.set(LeftPanel::Search);
-                        } else {
-                            state.notify("Quick switcher is disabled in Settings");
-                        }
-                    }
-                    Key::Character(ref ch) if ch.eq_ignore_ascii_case("f") && shift => {
-                        e.prevent_default();
-                        state.left_sidebar_open.set(true);
-                        state.left_panel.set(LeftPanel::Search);
-                    }
-                    Key::Character(ref ch) if ch.eq_ignore_ascii_case("f") => {
-                        e.prevent_default();
-                        state.open_find_in_note(false);
-                    }
-                    Key::Character(ref ch) if ch.eq_ignore_ascii_case("h") => {
-                        e.prevent_default();
-                        state.open_find_in_note(true);
-                    }
-                    Key::Character(ref ch) if ch.eq_ignore_ascii_case("a") && !shift => {
-                        if (state.active_page)() == state::ActivePage::Workspace
-                            && (state.active_note_path)().is_some()
-                        {
-                            let mut st = state;
-                            spawn(async move {
-                                let mut eval = dioxus::document::eval(
-                                    r#"
-                                    const el = document.activeElement;
-                                    const inNative = el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT' || el.isContentEditable || el.closest?.('.cm-content'));
-                                    dioxus.send(Boolean(inNative));
-                                    "#,
-                                );
-                                let in_native = eval.recv::<bool>().await.unwrap_or(false);
-                                if !in_native {
-                                    st.perform_edit_action("select_all");
-                                }
-                            });
-                        }
-                    }
-                    Key::Character(ref ch) if ch.eq_ignore_ascii_case("z") && shift => {
+                // Keep `ctrl+shift+z` as secondary redo alias and `ctrl+1..9` tab switching
+                if ctrl && !alt {
+                    if matches!(e.key(), Key::Character(ref ch) if ch.eq_ignore_ascii_case("z")) && shift {
                         if (state.active_note_path)().is_some() {
                             let mut st = state;
                             spawn(async move {
@@ -733,116 +863,17 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                                 }
                             });
                         }
+                        return;
                     }
-                    Key::Character(ref ch) if ch.eq_ignore_ascii_case("z") => {
-                        if (state.active_note_path)().is_some() {
-                            let mut st = state;
-                            spawn(async move {
-                                let mut eval = dioxus::document::eval(
-                                    r#"
-                                    const el = document.activeElement;
-                                    const inNative = el && (el.tagName === 'TEXTAREA' || el.isContentEditable || el.closest?.('.cm-content'));
-                                    dioxus.send(Boolean(inNative));
-                                    "#,
-                                );
-                                if !eval.recv::<bool>().await.unwrap_or(false) {
-                                    st.undo_note();
-                                }
-                            });
+                    if let Key::Character(ref ch) = e.key() {
+                        if ch.len() == 1 && ch.as_bytes()[0].is_ascii_digit() {
+                            let digit = (ch.as_bytes()[0] - b'0') as usize;
+                            if (1..=9).contains(&digit) {
+                                e.prevent_default();
+                                state.select_tab(digit - 1);
+                            }
                         }
                     }
-                    Key::Character(ref ch) if ch.eq_ignore_ascii_case("y") => {
-                        if (state.active_note_path)().is_some() {
-                            let mut st = state;
-                            spawn(async move {
-                                let mut eval = dioxus::document::eval(
-                                    r#"
-                                    const el = document.activeElement;
-                                    const inNative = el && (el.tagName === 'TEXTAREA' || el.isContentEditable || el.closest?.('.cm-content'));
-                                    dioxus.send(Boolean(inNative));
-                                    "#,
-                                );
-                                if !eval.recv::<bool>().await.unwrap_or(false) {
-                                    st.redo_note();
-                                }
-                            });
-                        }
-                    }
-                    Key::Character(ref ch) if ch.eq_ignore_ascii_case("p") => {
-                        e.prevent_default();
-                        if (state.plugin_command_palette)() {
-                            cmd_query.set(String::new());
-                            cmd_selected.set(0);
-                            state.command_palette_open.set(!(state.command_palette_open)());
-                        } else {
-                            state.notify("Command palette is disabled in Settings");
-                        }
-                    }
-                    Key::Character(ref ch) if ch.eq_ignore_ascii_case("w") => {
-                        e.prevent_default();
-                        state.close_active_tab();
-                    }
-                    Key::Tab if shift => {
-                        e.prevent_default();
-                        state.prev_tab();
-                    }
-                    Key::Tab => {
-                        e.prevent_default();
-                        state.next_tab();
-                    }
-                    Key::Character(ref ch) if ch.eq_ignore_ascii_case("a") && shift => {
-                        e.prevent_default();
-                        if (state.active_page)() == state::ActivePage::Assistant {
-                            state.active_page.set(state::ActivePage::Workspace);
-                        } else {
-                            state.open_assistant_tab();
-                        }
-                    }
-                    Key::Character(ref ch) if ch.eq_ignore_ascii_case("g") => {
-                        e.prevent_default();
-                        if (state.active_page)() == state::ActivePage::Graph {
-                            state.active_page.set(state::ActivePage::Workspace);
-                        } else if (state.active_page)() == state::ActivePage::Workspace
-                            && (state.active_note_path)().is_some()
-                        {
-                            let next = !(state.graph_split_open)();
-                            state.graph_split_open.set(next);
-                        } else {
-                            state.active_page.set(state::ActivePage::Graph);
-                        }
-                    }
-                    Key::Character(ref ch) if (ch == "\\" || ch == "|") && shift => {
-                        e.prevent_default();
-                        state.right_sidebar_open.set(!(state.right_sidebar_open)());
-                    }
-                    Key::Character(ref ch) if ch == "\\" => {
-                        e.prevent_default();
-                        state.left_sidebar_open.set(!(state.left_sidebar_open)());
-                    }
-                    Key::Character(ref ch) if ch.eq_ignore_ascii_case("e") => {
-                        e.prevent_default();
-                        state.commit_block_edit();
-                        let next = if (state.editor_mode)() == EditorMode::Source {
-                            EditorMode::Hybrid
-                        } else {
-                            EditorMode::Source
-                        };
-                        state.editor_mode.set(next);
-                    }
-                    Key::Character(ref ch) if ch == "," => {
-                        e.prevent_default();
-                        open_settings_window(&state, &win_for_keys);
-                    }
-                    Key::Character(ref ch)
-                        if ch.len() == 1 && ch.as_bytes()[0].is_ascii_digit() =>
-                    {
-                        let digit = (ch.as_bytes()[0] - b'0') as usize;
-                        if (1..=9).contains(&digit) {
-                            e.prevent_default();
-                            state.select_tab(digit - 1);
-                        }
-                    }
-                    _ => {}
                 }
             },
 
@@ -856,43 +887,44 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                 }
             }
 
-            // Command Palette (Ctrl + P)
+            // Command Palette
             {
                 let q = cmd_query().trim().to_ascii_lowercase();
-                let mut commands: Vec<(&'static str, &'static str, &'static str)> = vec![
-                    ("new_note", "New note", "Ctrl + N"),
-                    ("new_folder", "New folder", "Ctrl + Shift + N"),
-                    ("new_tab", "New tab", "Ctrl + T"),
-                    ("close_tab", "Close current tab", "Ctrl + W"),
-                    ("next_tab", "Next tab", "Ctrl + Tab"),
-                    ("prev_tab", "Previous tab", "Ctrl + Shift + Tab"),
-                    ("save", "Save active note", "Ctrl + S"),
-                    ("go_back", "Navigate back", "Alt + Left"),
-                    ("go_forward", "Navigate forward", "Alt + Right"),
-                    ("toggle_mode", "Toggle Reading / Source mode", "Ctrl + E"),
-                    ("find_note", "Find in current note", "Ctrl + F"),
-                    ("search_vault", "Search vault", "Ctrl + Shift + F"),
-                    ("graph", "Toggle Knowledge Graph", "Ctrl + G"),
-                    ("db_builder", "Open Database Builder (SQL / Postgres / MongoDB)", ""),
-                    ("assistant", "Open AI Assistant", "Ctrl + Shift + A"),
-                    ("assistant_sidebar", "Toggle AI Assistant Sidebar", ""),
-                    ("toggle_left", "Toggle Left Sidebar", "Ctrl + \\"),
-                    ("toggle_right", "Toggle Right Sidebar", "Ctrl + Shift + \\"),
-                    ("toggle_theme", "Toggle Dark / Light theme", ""),
-                    ("rebuild_index", "Refresh & rebuild vault index", ""),
-                    ("optimize_db", "Optimize & compact storage", ""),
-                    ("manage_vaults", "Manage vaults...", ""),
-                    ("settings", "Open Settings", "Ctrl + ,"),
+                let kb = (state.keybindings)();
+                let mut commands: Vec<(&'static str, &'static str, String)> = vec![
+                    ("new_note", "New note", kb.get(ShortcutAction::NewNote)),
+                    ("new_folder", "New folder", kb.get(ShortcutAction::NewFolder)),
+                    ("new_tab", "New tab", kb.get(ShortcutAction::NewTab)),
+                    ("close_tab", "Close current tab", kb.get(ShortcutAction::CloseTab)),
+                    ("next_tab", "Next tab", kb.get(ShortcutAction::NextTab)),
+                    ("prev_tab", "Previous tab", kb.get(ShortcutAction::PrevTab)),
+                    ("save", "Save active note", kb.get(ShortcutAction::Save)),
+                    ("go_back", "Navigate back", kb.get(ShortcutAction::NavigateBack)),
+                    ("go_forward", "Navigate forward", kb.get(ShortcutAction::NavigateForward)),
+                    ("toggle_mode", "Toggle Reading / Source mode", kb.get(ShortcutAction::ToggleMode)),
+                    ("find_note", "Find in current note", kb.get(ShortcutAction::FindInNote)),
+                    ("search_vault", "Search vault", kb.get(ShortcutAction::GlobalSearch)),
+                    ("graph", "Toggle Knowledge Graph", kb.get(ShortcutAction::ToggleGraph)),
+                    ("db_builder", "Open Database Builder (SQL / Postgres / MongoDB)", kb.get(ShortcutAction::OpenDbBuilder)),
+                    ("assistant", "Open AI Assistant", kb.get(ShortcutAction::OpenAssistant)),
+                    ("assistant_sidebar", "Toggle AI Assistant Sidebar", String::new()),
+                    ("toggle_left", "Toggle Left Sidebar", kb.get(ShortcutAction::ToggleLeftSidebar)),
+                    ("toggle_right", "Toggle Right Sidebar", kb.get(ShortcutAction::ToggleRightSidebar)),
+                    ("toggle_theme", "Toggle Dark / Light theme", String::new()),
+                    ("rebuild_index", "Refresh & rebuild vault index", String::new()),
+                    ("optimize_db", "Optimize & compact storage", String::new()),
+                    ("manage_vaults", "Manage vaults...", String::new()),
+                    ("settings", "Open Settings", kb.get(ShortcutAction::OpenSettings)),
                 ];
                 if (state.plugin_daily_notes)() {
-                    commands.insert(1, ("daily_note", "Open today's daily note", ""));
+                    commands.insert(1, ("daily_note", "Open today's daily note", String::new()));
                 }
                 if (state.plugin_canvas)() {
-                    commands.insert(2, ("new_canvas", "New canvas", ""));
+                    commands.insert(2, ("new_canvas", "New canvas", String::new()));
                 }
                 #[cfg(debug_assertions)]
                 {
-                    commands.push(("devtools", "Toggle Inspect / DevTools", "F12 / Ctrl+Shift+I"));
+                    commands.push(("devtools", "Toggle Inspect / DevTools", "f12 / ctrl+shift+i".to_string()));
                 }
                 let filtered: Vec<_> = commands
                     .into_iter()
@@ -920,7 +952,9 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                     div {
                         class: "w-full max-w-xs rounded-lg border border-border bg-popover p-3 shadow-2xl space-y-2 text-xs",
                         onclick: move |e| e.stop_propagation(),
-                        div { class: "font-medium text-foreground", "Go to Line (Alt+G)" }
+                        div { class: "font-medium text-foreground",
+                            "Go to Line ({kb.get(ShortcutAction::GoToLine)})"
+                        }
                         input {
                             r#type: "text",
                             placeholder: "Enter line number...",

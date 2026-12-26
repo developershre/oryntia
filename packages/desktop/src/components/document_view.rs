@@ -317,7 +317,9 @@ fn InlineBlockTextarea(font_size: u32, #[props(default)] placeholder: String) ->
                 if e.key() == Key::Escape {
                     e.stop_propagation();
                     state.cancel_block_edit();
-                } else if e.modifiers().ctrl() && e.key() == Key::Enter {
+                } else if (state.keybindings)()
+                    .matches(crate::keybindings::ShortcutAction::CommitBlockEdit, &e)
+                {
                     e.stop_propagation();
                     state.commit_block_edit();
                 }
@@ -959,15 +961,6 @@ fn active_line_editor_class(line: &str, in_code_fence: bool) -> &'static str {
     }
 }
 
-fn line_has_inline_markdown(line: &str) -> bool {
-    line.contains("**")
-        || line.contains("~~")
-        || line.contains("==")
-        || line.contains('`')
-        || line.contains("[[")
-        || line.contains("](")
-}
-
 enum NotepadSegment {
     Line(usize),
     Table {
@@ -1537,16 +1530,6 @@ fn MarkdownNotepadEditor(font_size: u32, mut editing_line: Signal<Option<usize>>
                         if is_editing {
                             let approx_rows = ((line_val.chars().count() / 76) + 1).clamp(1, 8);
                             let line_cls = active_line_editor_class(&line_val, in_code_fence);
-                            let show_live_preview = !in_code_fence
-                                && (line_has_inline_markdown(&line_val)
-                                    || heading_level(&line_val).is_some()
-                                    || line_val.trim_start().starts_with("- ")
-                                    || line_val.trim_start().starts_with("* ")
-                                    || line_val.trim_start().starts_with("> ")
-                                    || line_val.trim() == "---"
-                                    || line_val.trim() == "***"
-                                    || line_val.trim() == "___");
-                            let live_preview_line = line_val.clone();
 
                             rsx! {
                                 div { key: "edit-line-{idx}", class: "py-0.5",
@@ -1766,17 +1749,6 @@ fn MarkdownNotepadEditor(font_size: u32, mut editing_line: Signal<Option<usize>>
                                                 _ => {}
                                             }
                                         },
-                                    }
-                                    if show_live_preview {
-                                        div { class: "mt-1 pl-2 border-l-2 border-primary/40 opacity-85 pointer-events-none",
-                                            {render_notepad_markdown_line(
-                                                &live_preview_line,
-                                                idx,
-                                                false,
-                                                font_size,
-                                                state,
-                                            )}
-                                        }
                                     }
                                 }
                             }
@@ -3447,10 +3419,158 @@ fn render_canvas_embed_node(node: &CanvasNode, dark: bool) -> Element {
                 }
             }
         }
-        CanvasNodeKind::Text { .. }
-        | CanvasNodeKind::Image { .. }
-        | CanvasNodeKind::File { .. }
-        | CanvasNodeKind::Schema { .. } => {
+        CanvasNodeKind::File { file } => {
+            let doc_kind = DocumentKind::from_path(std::path::Path::new(file))
+                .unwrap_or(DocumentKind::Markdown);
+            let stem = std::path::Path::new(file)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or(file.as_str());
+            let accent = if dark { "#818cf8" } else { "#4f46e5" };
+            let card_bg = if dark { "#16161b" } else { "#ffffff" };
+            let card_border = if dark { "#2c2c35" } else { "#e4e4e7" };
+            let hdr_bg = if dark { "rgba(255,255,255,0.04)" } else { "rgba(0,0,0,0.03)" };
+            let txt_col = if dark { "#f4f4f5" } else { "#18181b" };
+            let muted_col = if dark { "#a1a1aa" } else { "#71717a" };
+            rsx! {
+                g {
+                    rect {
+                        x: "{x}",
+                        y: "{y}",
+                        width: "{w}",
+                        height: "{h}",
+                        rx: "8",
+                        ry: "8",
+                        fill: "{card_bg}",
+                        stroke: "{card_border}",
+                        stroke_width: "1.2",
+                    }
+                    rect {
+                        x: "{x}",
+                        y: "{y}",
+                        width: "{w}",
+                        height: "24",
+                        rx: "8",
+                        ry: "8",
+                        fill: "{hdr_bg}",
+                    }
+                    rect {
+                        x: "{x}",
+                        y: "{y}",
+                        width: "{w}",
+                        height: "2.5",
+                        fill: "{accent}",
+                    }
+                    text {
+                        x: "{x + 10.0}",
+                        y: "{y + 16.0}",
+                        font_size: "10",
+                        font_weight: "700",
+                        font_family: "monospace",
+                        fill: "{accent}",
+                        "{doc_kind.badge_label()}"
+                    }
+                    text {
+                        x: "{x + 36.0}",
+                        y: "{y + 16.0}",
+                        font_size: "11",
+                        font_weight: "600",
+                        fill: "{txt_col}",
+                        "{stem}"
+                    }
+                    text {
+                        x: "{x + 10.0}",
+                        y: "{y + 42.0}",
+                        font_size: "10",
+                        font_family: "monospace",
+                        fill: "{muted_col}",
+                        "{file}"
+                    }
+                }
+            }
+        }
+        CanvasNodeKind::Schema { title, engine, code } => {
+            let db_engine = match engine.to_ascii_lowercase().as_str() {
+                "sql" | "sqlite" => mindvault_core::db_builder::DbEngine::Sql,
+                "mongodb" | "mongo" => mindvault_core::db_builder::DbEngine::MongoDb,
+                _ => mindvault_core::db_builder::DbEngine::Postgres,
+            };
+            let parsed_doc = mindvault_core::db_builder::DbSchemaDocument {
+                name: title.clone(),
+                engine: db_engine,
+                tables: Vec::new(),
+            };
+            let parsed = parsed_doc.parse_from_code(code).document;
+            let accent = match db_engine {
+                mindvault_core::db_builder::DbEngine::Postgres => if dark { "#38bdf8" } else { "#0284c7" },
+                mindvault_core::db_builder::DbEngine::Sql => if dark { "#818cf8" } else { "#4f46e5" },
+                mindvault_core::db_builder::DbEngine::MongoDb => if dark { "#34d399" } else { "#059669" },
+            };
+            let card_bg = if dark { "#0f1117" } else { "#f4f6fa" };
+            let card_border = if dark { "#2c2c35" } else { "#cbd5e1" };
+            let hdr_bg = if dark { "#181b23" } else { "#e9edf5" };
+            let txt_col = if dark { "#f4f4f5" } else { "#18181b" };
+            let muted_col = if dark { "#a1a1aa" } else { "#64748b" };
+            rsx! {
+                g {
+                    rect {
+                        x: "{x}",
+                        y: "{y}",
+                        width: "{w}",
+                        height: "{h}",
+                        rx: "8",
+                        ry: "8",
+                        fill: "{card_bg}",
+                        stroke: "{card_border}",
+                        stroke_width: "1.2",
+                    }
+                    rect {
+                        x: "{x}",
+                        y: "{y}",
+                        width: "{w}",
+                        height: "24",
+                        rx: "8",
+                        ry: "8",
+                        fill: "{hdr_bg}",
+                    }
+                    rect {
+                        x: "{x}",
+                        y: "{y}",
+                        width: "{w}",
+                        height: "2.5",
+                        fill: "{accent}",
+                    }
+                    text {
+                        x: "{x + 10.0}",
+                        y: "{y + 16.0}",
+                        font_size: "10",
+                        font_weight: "700",
+                        font_family: "monospace",
+                        fill: "{accent}",
+                        "ERD"
+                    }
+                    text {
+                        x: "{x + 38.0}",
+                        y: "{y + 16.0}",
+                        font_size: "11",
+                        font_weight: "600",
+                        fill: "{txt_col}",
+                        "{title}"
+                    }
+                    for (ti, t) in parsed.tables.iter().take(4).enumerate() {
+                        text {
+                            x: "{x + 10.0}",
+                            y: "{y + 42.0 + (ti as f64) * 16.0}",
+                            font_size: "10",
+                            font_family: "monospace",
+                            fill: "{muted_col}",
+                            "{t.name} ({t.columns.len()})"
+                        }
+                    }
+                }
+            }
+        }
+        CanvasNodeKind::Text { .. } | CanvasNodeKind::Image { .. } => {
             let title = node.title_or_text();
             let lines: Vec<&str> = title.lines().take(4).collect();
             rsx! {

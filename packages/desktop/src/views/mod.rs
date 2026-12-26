@@ -1,5 +1,6 @@
 mod assistant;
 mod canvas;
+mod canvas_cards;
 mod db_builder;
 mod graph;
 mod home;

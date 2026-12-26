@@ -1210,7 +1210,7 @@ dependencies = [
 
 [[package]]
 name = "desktop"
-version = "0.1.6"
+version = "0.1.8"
 dependencies = [
  "dioxus",
  "image",
@@ -3840,7 +3840,7 @@ dependencies = [
 
 [[package]]
 name = "mindvault-core"
-version = "0.1.6"
+version = "0.1.8"
 dependencies = [
  "async-openai",
  "flate2",
@@ -3859,7 +3859,7 @@ dependencies = [
 
 [[package]]
 name = "mindvault-storage"
-version = "0.1.6"
+version = "0.1.8"
 dependencies = [
  "flate2",
  "mindvault-core",
@@ -3910,7 +3910,7 @@ dependencies = [
 
 [[package]]
 name = "mobile"
-version = "0.1.6"
+version = "0.1.8"
 dependencies = [
  "dioxus",
  "ui",
@@ -6665,7 +6665,7 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
 name = "ui"
-version = "0.1.6"
+version = "0.1.8"
 dependencies = [
  "dioxus",
  "serde",
@@ -7001,7 +7001,7 @@ dependencies = [
 
 [[package]]
 name = "web"
-version = "0.1.6"
+version = "0.1.8"
 dependencies = [
  "dioxus",
  "mindvault-core",

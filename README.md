@@ -29,11 +29,16 @@ Most note apps lock your thinking inside proprietary databases or separate your 
 
 ### Markdown Notes & Hybrid Editing
 - **Three Seamless Modes**: Switch anytime between **Live Preview** (`Hybrid`), **Split View** (Source + Preview), and **Source Mode**.
+- **Clean Inline Editing**: Edit any line directly in place without duplicate preview bars; lines render as formatted Markdown as soon as you leave them.
 - **Rich Note Authoring**: YAML frontmatter properties, `#tags`, callouts (`> [!NOTE]`), tables, task checklists (`- [ ]`), collapsible headings, and syntax-fenced code blocks.
-- **Familiar Editor Ergonomics**: Multi-step Undo/Redo (`Ctrl+Z` / `Ctrl+Y`), In-Note Find & Replace (`Ctrl+F` / `Ctrl+H`) with Match Case, Cut/Copy/Paste/Select All (`Ctrl+A`), `Tab`/`Shift+Tab` indentation, and `Ctrl+B` / `Ctrl+I` formatting.
+- **Familiar Editor Ergonomics**: Multi-step Undo/Redo (`ctrl+z` / `ctrl+y`), In-Note Find & Replace (`ctrl+f` / `ctrl+h`) with Match Case, Cut/Copy/Paste/Select All (`ctrl+a`), `tab`/`shift+tab` indentation, and `ctrl+b` / `ctrl+i` formatting.
 
-### Infinite Vector Canvas & Live Note Embeds
-- **Vector Toolkit**: Create **Frames**, **Sections**, **Shapes** (Rectangle, Rounded Rect, Ellipse, Diamond, Hexagon, Pill), **Code** blocks, **Text** cards, **Freehand Paths**, **Images**, and **Connectors** (Curved, Straight, Orthogonal).
+### Infinite Vector Canvas, Note Cards & DB ERD Cards
+- **Vector Toolkit**: Create **Frames**, **Sections**, **Shapes** (Rectangle, Rounded Rect, Ellipse, Diamond, Hexagon, Pill), **Code** blocks, **Text** cards, **Freehand Paths**, **Images**, **Note Cards**, **Database Schema (ERD) Cards**, and **Connectors** (Curved, Straight, Orthogonal).
+- **Rich Note & Database Cards**:
+  - **Note Cards** render formatted Markdown previews (headings, inline styles, tags, checklists, code blocks, tables, CSVs) with memoized caching during pan/zoom/drag.
+  - **Database Schema Cards** render an auto-laid-out visual ERD diagram showing tables/collections, column types, `PK`/`FK`/`UQ` badges, and crow's-foot foreign-key relationship curves.
+  - **Single-Click Open**: Click any Note or Database Schema card once (without dragging) to jump straight into the note or Database Builder.
 - **Embed Canvas Frames Inside Notes**: Link a full canvas or crop directly to a named `#Frame` or `#Section`:
   ```markdown
   ![[Architecture#Backend]]
@@ -41,6 +46,10 @@ Most note apps lock your thinking inside proprietary databases or separate your 
   ```
   - Renders a live, interactive SVG frame card inside your note with an **Open in Canvas** button.
   - Resize previews directly with the bottom drag handle, `−` / `+` controls, or inline height syntax (`|500`, `|500px`, `|800x500`).
+
+### Visual Database Builder (ERD Studio)
+- Design **SQL**, **PostgreSQL**, and **MongoDB / Mongoose** schemas visually with draggable table cards, column constraints (`PK`, `FK`, `UQ`, `NOT NULL`), and live bi-directional code sync (`ctrl+shift+d`).
+- Drop any schema directly onto a Canvas as a live visual ERD card.
 
 ### Connected Knowledge Graph
 - **WikiLinks & Backlinks**: Link notes with `[[Note]]`, `[[Note#Heading]]`, or `[[Note|Alias]]` and inspect linked mentions and outgoing links in the right panel.
@@ -54,9 +63,13 @@ Most note apps lock your thinking inside proprietary databases or separate your 
 - Connect your own API keys for **Gemini**, **OpenAI**, or **OpenRouter**.
 - Use the assistant in the right sidebar or open it as a dedicated workspace tab, with request interruption and chat reset controls.
 
-### Thoughtful Desktop Experience
+### Thoughtful, Low-RAM Desktop Experience
 - Custom frameless titlebar with native-feeling menus and window controls.
-- Multi-tab workspace with navigation history (`Alt+Left` / `Alt+Right`), bookmarks, quick switcher (`Ctrl+O`), command palette (`Ctrl+P`), global vault search (`Ctrl+Shift+F`), dark/light themes, and multi-language UI support.
+- **Clean Default Workspace**: Left file explorer open by default while secondary panels (right sidebar, graph settings) start closed.
+- **Single-Click Navigation**: Open files from the explorer or canvas cards with a single click; New Tab provides quick access to Search Vault (`ctrl+o`), Settings (`ctrl+,`), AI Assistant, New Note, New Canvas, and New Database.
+- **Live-Editable Lowercase Keybindings**: Customize any shortcut in **Settings → Hotkeys** (`ctrl+,`) with live key recording, conflict detection, and instant updates across menus, tooltips, command palette, and handlers.
+- **Memory-Optimized Architecture**: Bounded undo/redo and chat histories, streaming search indexing, memoized canvas card rendering, lazy drag history snapshots, and automatic OS heap trimming (`malloc_trim` on Linux, working-set trim on Windows).
+- Multi-tab workspace with navigation history (`alt+left` / `alt+right`), bookmarks, quick switcher (`ctrl+o`), command palette (`ctrl+p`), global vault search (`ctrl+shift+f`), dark/light themes, and multi-language UI support.
 
 ---
 
@@ -102,27 +115,35 @@ cargo check --workspace
 
 ## Keyboard Shortcuts
 
+All shortcuts use lowercase notation and can be customized live in **Settings → Hotkeys** (`ctrl+,`) with immediate effect:
+
 | Shortcut | Action |
 |---|---|
-| `Ctrl + N` | New note |
-| `Ctrl + Shift + N` | New folder |
-| `Ctrl + S` | Save active note |
-| `Ctrl + F` | Find in note |
-| `Ctrl + H` | Find & replace in note |
-| `Ctrl + Shift + F` | Global vault search |
-| `Ctrl + O` | Quick switcher |
-| `Ctrl + P` | Command palette |
-| `Ctrl + G` | Toggle Knowledge Graph |
-| `Ctrl + Shift + D` | Open Database Builder (ERD Studio) |
-| `Ctrl + Shift + A` | Toggle AI Assistant tab |
-| `Ctrl + W` | Close current tab |
-| `Ctrl + Tab` / `Ctrl + Shift + Tab` | Next / Previous tab |
-| `Ctrl + \` / `Ctrl + Shift + \` | Toggle Left / Right panel |
-| `Alt + Left` / `Alt + Right` | Navigate back / forward |
-| `Ctrl + A` | Select all |
-| `Ctrl + Z` / `Ctrl + Y` | Undo / Redo |
-| `Ctrl + X` / `Ctrl + C` / `Ctrl + V` | Cut / Copy / Paste |
-| `Ctrl + ,` | Open Settings |
+| `ctrl+n` | New note |
+| `ctrl+shift+n` | New folder |
+| `ctrl+t` | New tab |
+| `ctrl+s` | Save active note |
+| `ctrl+f` | Find in note |
+| `ctrl+h` | Find & replace in note |
+| `ctrl+shift+f` | Global vault search |
+| `ctrl+o` | Quick switcher |
+| `ctrl+p` | Command palette |
+| `ctrl+e` | Toggle Reading / Source mode |
+| `ctrl+g` | Toggle Knowledge Graph |
+| `ctrl+shift+d` | Open Database Builder (ERD Studio) |
+| `ctrl+shift+a` | Toggle AI Assistant tab |
+| `ctrl+w` | Close current tab |
+| `ctrl+tab` / `ctrl+shift+tab` | Next / Previous tab |
+| `ctrl+1..9` | Switch to tab 1–9 |
+| `ctrl+\` / `ctrl+shift+\` | Toggle Left / Right panel |
+| `alt+left` / `alt+right` | Navigate back / forward |
+| `alt+g` / `alt+z` | Go to line / Toggle word wrap |
+| `ctrl+=` / `ctrl+-` / `ctrl+0` | Zoom in / out / reset |
+| `ctrl+a` | Select all |
+| `ctrl+z` / `ctrl+y` | Undo / Redo |
+| `ctrl+x` / `ctrl+c` / `ctrl+v` | Cut / Copy / Paste |
+| `ctrl+enter` | Commit inline block edit |
+| `ctrl+,` | Open Settings |
 
 ---
 

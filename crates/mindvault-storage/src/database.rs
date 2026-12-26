@@ -83,7 +83,7 @@ pub struct VaultWorkspaceData {
 impl Default for VaultWorkspaceData {
     fn default() -> Self {
         Self {
-            left_open: false,
+            left_open: true,
             left_width: 260.0,
             right_open: false,
             right_width: 300.0,
@@ -1007,13 +1007,24 @@ fn build_indexed_note(
         }
     }
 
-    let searchable_text: String = content
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .take(1_024)
-        .collect();
+    let mut searchable_text = String::with_capacity(1_024);
+    for word in content.split_whitespace() {
+        if !searchable_text.is_empty() {
+            if searchable_text.chars().count() >= 1_024 {
+                break;
+            }
+            searchable_text.push(' ');
+        }
+        for ch in word.chars() {
+            if searchable_text.chars().count() >= 1_024 {
+                break;
+            }
+            searchable_text.push(ch);
+        }
+        if searchable_text.chars().count() >= 1_024 {
+            break;
+        }
+    }
 
     IndexedNote {
         id: existing_id.unwrap_or_else(|| Uuid::new_v4().to_string()),

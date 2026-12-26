@@ -368,8 +368,8 @@ pub fn DbBuilderView() -> Element {
                                     engine: eng,
                                     code: s.generate_code(),
                                 },
-                                280.0,
-                                170.0,
+                                540.0,
+                                320.0,
                             );
                         },
                         NetworkIcon { size: 12 }

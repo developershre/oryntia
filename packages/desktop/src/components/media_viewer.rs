@@ -46,6 +46,7 @@ pub fn MediaViewer() -> Element {
         loaded_key.set(rel_path.clone());
         data_url.set(None);
         load_error.set(None);
+        crate::trim_process_memory();
 
         if let (Some(info), Some(rel)) = (vault.clone(), rel_path.clone()) {
             let full_path = info.root_path.join(&rel);

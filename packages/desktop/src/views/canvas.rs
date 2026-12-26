@@ -27,6 +27,7 @@ use ui::icons::{
     TrashIcon,
 };
 
+use super::canvas_cards::{NoteCardNode, SchemaCardNode};
 use crate::state::WorkspaceState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,8 +69,10 @@ enum DragAction {
     },
     MovingNodes {
         primary_id: String,
+        start_client: Vec2,
         last_client: Vec2,
         moved: bool,
+        allow_open: bool,
     },
     ResizingNode {
         node_id: String,
@@ -818,11 +821,13 @@ pub fn CanvasView() -> Element {
         let mut stack = undo_stack.write();
         if stack.last() != Some(&snap) {
             stack.push(snap);
-            if stack.len() > 50 {
+            if stack.len() > 25 {
                 stack.remove(0);
             }
         }
-        redo_stack.write().clear();
+        let mut redo = redo_stack.write();
+        redo.clear();
+        redo.shrink_to_fit();
     };
 
     let current_pan = pan();
@@ -1176,7 +1181,7 @@ pub fn CanvasView() -> Element {
                         variant: ButtonVariant::Ghost,
                         size: ButtonSize::Xs,
                         disabled: !can_undo,
-                        title: "Undo (Ctrl+Z)",
+                        title: "Undo (ctrl+z)",
                         class: "h-7 w-7 p-0",
                         onclick: move |_| {
                             if let Some(prev_doc) = undo_stack.write().pop() {
@@ -1193,7 +1198,7 @@ pub fn CanvasView() -> Element {
                         variant: ButtonVariant::Ghost,
                         size: ButtonSize::Xs,
                         disabled: !can_redo,
-                        title: "Redo (Ctrl+Y)",
+                        title: "Redo (ctrl+y)",
                         class: "h-7 w-7 p-0",
                         onclick: move |_| {
                             if let Some(next_doc) = redo_stack.write().pop() {
@@ -1344,25 +1349,36 @@ pub fn CanvasView() -> Element {
                             }
                             DragAction::MovingNodes {
                                 primary_id,
+                                start_client,
                                 last_client,
-                                ..
+                                moved,
+                                allow_open,
                             } => {
-                                let dx = (curr.x - last_client.x) / z;
-                                let dy = (curr.y - last_client.y) / z;
-                                let sel = selected_nodes();
-                                let mut d = doc.write();
-                                for node in &mut d.nodes {
-                                    if !node.locked && (node.id == primary_id || sel.contains(&node.id)) {
-                                        node.x += dx;
-                                        node.y += dy;
+                                if !moved && curr.distance(start_client) <= 4.0 {
+                                    // Preserve click intent against tiny micro-jitter on click
+                                } else {
+                                    if !moved {
+                                        push_history();
                                     }
+                                    let dx = (curr.x - last_client.x) / z;
+                                    let dy = (curr.y - last_client.y) / z;
+                                    let sel = selected_nodes();
+                                    let mut d = doc.write();
+                                    for node in &mut d.nodes {
+                                        if !node.locked && (node.id == primary_id || sel.contains(&node.id)) {
+                                            node.x += dx;
+                                            node.y += dy;
+                                        }
+                                    }
+                                    drop(d);
+                                    drag_action.set(DragAction::MovingNodes {
+                                        primary_id,
+                                        start_client,
+                                        last_client: curr,
+                                        moved: true,
+                                        allow_open,
+                                    });
                                 }
-                                drop(d);
-                                drag_action.set(DragAction::MovingNodes {
-                                    primary_id,
-                                    last_client: curr,
-                                    moved: true,
-                                });
                             }
                             DragAction::ResizingNode {
                                 node_id,
@@ -1543,8 +1559,22 @@ pub fn CanvasView() -> Element {
                     },
                     onmouseup: move |_| {
                         match drag_action() {
-                            DragAction::MovingNodes { primary_id, moved, .. } => {
-                                if moved {
+                            DragAction::MovingNodes { primary_id, moved, allow_open, .. } => {
+                                if !moved && allow_open {
+                                    let open_kind = doc.read().node_by_id(&primary_id).map(|n| n.kind.clone());
+                                    drag_action.set(DragAction::None);
+                                    match open_kind {
+                                        Some(CanvasNodeKind::File { file }) => {
+                                            state.open_wikilink(&file);
+                                            return;
+                                        }
+                                        Some(CanvasNodeKind::Schema { .. }) => {
+                                            state.open_db_builder_tab();
+                                            return;
+                                        }
+                                        _ => {}
+                                    }
+                                } else if moved {
                                     if is_snap_grid {
                                         let sel = selected_nodes();
                                         let mut d = doc.write();
@@ -2021,6 +2051,8 @@ pub fn CanvasView() -> Element {
                                             "cursor: grab;"
                                         } else if matches!(current_tool, CanvasTool::Line | CanvasTool::Arrow) {
                                             "cursor: crosshair;"
+                                        } else if matches!(node.kind, CanvasNodeKind::File { .. } | CanvasNodeKind::Schema { .. }) {
+                                            "cursor: pointer;"
                                         } else {
                                             "cursor: move;"
                                         },
@@ -2100,12 +2132,29 @@ pub fn CanvasView() -> Element {
                                                         selected_nodes.set(vec![node_id.clone()]);
                                                     }
                                                     if !is_locked {
-                                                        push_history();
+                                                        let is_primary_plain = !shift
+                                                            && current_tool == CanvasTool::Select
+                                                            && e.data().trigger_button() == Some(MouseButton::Primary);
                                                         drag_action.set(DragAction::MovingNodes {
                                                             primary_id: node_id.clone(),
+                                                            start_client: pt,
                                                             last_client: pt,
                                                             moved: false,
+                                                            allow_open: is_primary_plain,
                                                         });
+                                                    } else if !shift
+                                                        && current_tool == CanvasTool::Select
+                                                        && e.data().trigger_button() == Some(MouseButton::Primary)
+                                                    {
+                                                        match &node_for_port.kind {
+                                                            CanvasNodeKind::File { file } => {
+                                                                state.open_wikilink(file);
+                                                            }
+                                                            CanvasNodeKind::Schema { .. } => {
+                                                                state.open_db_builder_tab();
+                                                            }
+                                                            _ => {}
+                                                        }
                                                     }
                                                 }
                                             }
@@ -2348,130 +2397,29 @@ pub fn CanvasView() -> Element {
                                                 }
                                             },
                                             CanvasNodeKind::File { file } => {
-                                                let file_label = std::path::Path::new(file)
-                                                    .file_stem()
-                                                    .and_then(|s| s.to_str())
-                                                    .unwrap_or(file.as_str())
-                                                    .to_string();
-                                                let preview_lines: Vec<String> = (state.vault)()
-                                                    .and_then(|v| std::fs::read_to_string(v.root_path.join(file)).ok())
-                                                    .map(|raw| {
-                                                        raw.lines()
-                                                            .filter(|l| !l.trim().is_empty() && !l.trim().starts_with("---"))
-                                                            .take(4)
-                                                            .map(|l| l.chars().take(36).collect::<String>())
-                                                            .collect()
-                                                    })
-                                                    .unwrap_or_else(|| vec!["Double-click to open note".to_string()]);
+                                                let vault_root = (state.vault)().map(|v| v.root_path);
+                                                let watcher_gen = (state.vault_watcher_gen)();
                                                 rsx! {
-                                                    g {
-                                                        rect {
-                                                            x: "{x}",
-                                                            y: "{y}",
-                                                            width: "{w}",
-                                                            height: "{h}",
-                                                            rx: "10",
-                                                            ry: "10",
-                                                            fill: "{fill_col}",
-                                                            stroke: "{stroke_col}",
-                                                            stroke_width: "{stroke_w}",
-                                                        }
-                                                        rect {
-                                                            x: "{x}",
-                                                            y: "{y}",
-                                                            width: "{w}",
-                                                            height: "28",
-                                                            rx: "10",
-                                                            ry: "10",
-                                                            fill: "rgba(59,130,246,0.14)",
-                                                            pointer_events: "none",
-                                                        }
-                                                        text {
-                                                            x: "{x + 12.0}",
-                                                            y: "{y + 18.0}",
-                                                            font_size: "11",
-                                                            font_weight: "600",
-                                                            fill: "{text_col}",
-                                                            pointer_events: "none",
-                                                            "NOTE · {file_label}"
-                                                        }
-                                                        for (pi, pl) in preview_lines.iter().enumerate() {
-                                                            text {
-                                                                x: "{x + 12.0}",
-                                                                y: "{y + 48.0 + (pi as f64) * 18.0}",
-                                                                font_size: "11",
-                                                                fill: "{text_col}",
-                                                                opacity: "0.78",
-                                                                pointer_events: "none",
-                                                                "{pl}"
-                                                            }
-                                                        }
+                                                    NoteCardNode {
+                                                        node: node.clone(),
+                                                        file: file.clone(),
+                                                        vault_root,
+                                                        watcher_gen,
+                                                        is_selected,
+                                                        dark,
+                                                        figma_blue: figma_blue.to_string(),
                                                     }
                                                 }
                                             },
-                                            CanvasNodeKind::Schema { title, engine, code } => {
-                                                let mut parsed_doc = mindvault_core::db_builder::DbSchemaDocument {
-                                                    name: title.clone(),
-                                                    engine: match engine.as_str() {
-                                                        "sql" => mindvault_core::db_builder::DbEngine::Sql,
-                                                        "mongodb" => mindvault_core::db_builder::DbEngine::MongoDb,
-                                                        _ => mindvault_core::db_builder::DbEngine::Postgres,
-                                                    },
-                                                    tables: Vec::new(),
-                                                };
-                                                let parsed = parsed_doc.parse_from_code(code).document;
-                                                let summary_lines: Vec<String> = parsed
-                                                    .tables
-                                                    .iter()
-                                                    .take(5)
-                                                    .map(|t| format!("{} ({} cols)", t.name, t.columns.len()))
-                                                    .collect();
-                                                rsx! {
-                                                    g {
-                                                        rect {
-                                                            x: "{x}",
-                                                            y: "{y}",
-                                                            width: "{w}",
-                                                            height: "{h}",
-                                                            rx: "10",
-                                                            ry: "10",
-                                                            fill: "{fill_col}",
-                                                            stroke: "{stroke_col}",
-                                                            stroke_width: "{stroke_w}",
-                                                        }
-                                                        rect {
-                                                            x: "{x}",
-                                                            y: "{y}",
-                                                            width: "{w}",
-                                                            height: "28",
-                                                            rx: "10",
-                                                            ry: "10",
-                                                            fill: "rgba(14,165,233,0.16)",
-                                                            pointer_events: "none",
-                                                        }
-                                                        text {
-                                                            x: "{x + 12.0}",
-                                                            y: "{y + 18.0}",
-                                                            font_size: "11",
-                                                            font_weight: "600",
-                                                            font_family: "monospace",
-                                                            fill: "{text_col}",
-                                                            pointer_events: "none",
-                                                            "ERD · {title}"
-                                                        }
-                                                        for (si, sl) in summary_lines.iter().enumerate() {
-                                                            text {
-                                                                x: "{x + 12.0}",
-                                                                y: "{y + 48.0 + (si as f64) * 18.0}",
-                                                                font_size: "11",
-                                                                font_family: "monospace",
-                                                                fill: "{text_col}",
-                                                                opacity: "0.82",
-                                                                pointer_events: "none",
-                                                                "• {sl}"
-                                                            }
-                                                        }
-                                                    }
+                                            CanvasNodeKind::Schema { title, engine, code } => rsx! {
+                                                SchemaCardNode {
+                                                    node: node.clone(),
+                                                    title: title.clone(),
+                                                    engine: engine.clone(),
+                                                    code: code.clone(),
+                                                    is_selected,
+                                                    dark,
+                                                    figma_blue: figma_blue.to_string(),
                                                 }
                                             },
                                             _ => rsx! {
@@ -3084,7 +3032,7 @@ pub fn CanvasView() -> Element {
                                                 }
                                                 button {
                                                     r#type: "button",
-                                                    title: "Duplicate (Ctrl+D)",
+                                                    title: "Duplicate (ctrl+d)",
                                                     class: "h-6 w-6 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground",
                                                     onclick: move |_| {
                                                         push_history();
@@ -3865,7 +3813,7 @@ pub fn CanvasView() -> Element {
                                             Button {
                                                 variant: ButtonVariant::Ghost,
                                                 size: ButtonSize::Xs,
-                                                title: "Duplicate (Ctrl+D)",
+                                                title: "Duplicate (ctrl+d)",
                                                 class: "h-7 px-2",
                                                 onclick: move |_| {
                                                     push_history();
@@ -3998,8 +3946,8 @@ pub fn CanvasView() -> Element {
                                                 side_offset: 10,
                                                 class: "min-w-40",
                                                 for (mt, mname, mkey) in [
-                                                    (CanvasTool::Select, "Move", "V"),
-                                                    (CanvasTool::Pan, "Hand tool", "H"),
+                                                    (CanvasTool::Select, "Move", "v"),
+                                                    (CanvasTool::Pan, "Hand tool", "h"),
                                                 ] {
                                                     DropdownCheckboxItem {
                                                         checked: current_tool == mt,
@@ -4025,7 +3973,7 @@ pub fn CanvasView() -> Element {
                                         Button {
                                             variant: if frame_active { ButtonVariant::Primary } else { ButtonVariant::Ghost },
                                             size: ButtonSize::Sm,
-                                            title: if active_frame == CanvasTool::Section { "Section (Shift+S)" } else { "Frame (F)" },
+                                            title: if active_frame == CanvasTool::Section { "Section (shift+s)" } else { "Frame (f)" },
                                             class: if frame_active {
                                                 "h-8 w-8 p-0 rounded-lg shadow-sm"
                                             } else {
@@ -4055,8 +4003,8 @@ pub fn CanvasView() -> Element {
                                                 side_offset: 10,
                                                 class: "min-w-44",
                                                 for (ft, fname, fkey) in [
-                                                    (CanvasTool::Frame, "Frame", "F"),
-                                                    (CanvasTool::Section, "Section", "Shift+S"),
+                                                    (CanvasTool::Frame, "Frame", "f"),
+                                                    (CanvasTool::Section, "Section", "shift+s"),
                                                 ] {
                                                     DropdownCheckboxItem {
                                                         checked: current_tool == ft || (!frame_active && last_frame_tool() == ft),
@@ -4115,9 +4063,9 @@ pub fn CanvasView() -> Element {
                                                 side_offset: 10,
                                                 class: "min-w-48",
                                                 for (st, name, key_hint) in [
-                                                    (CanvasTool::Rect, "Rectangle", "R"),
+                                                    (CanvasTool::Rect, "Rectangle", "r"),
                                                     (CanvasTool::RoundedRect, "Card", ""),
-                                                    (CanvasTool::Ellipse, "Ellipse", "O"),
+                                                    (CanvasTool::Ellipse, "Ellipse", "o"),
                                                     (CanvasTool::Diamond, "Diamond", ""),
                                                     (CanvasTool::Hexagon, "Hexagon", ""),
                                                     (CanvasTool::Pill, "Pill", ""),
@@ -4221,9 +4169,9 @@ pub fn CanvasView() -> Element {
                                                 side_offset: 10,
                                                 class: "min-w-40",
                                                 for (ct, cname, key_hint) in [
-                                                    (CanvasTool::Pen, "Pencil", "P"),
-                                                    (CanvasTool::Arrow, "Arrow", "A"),
-                                                    (CanvasTool::Line, "Line", "L"),
+                                                    (CanvasTool::Pen, "Pencil", "p"),
+                                                    (CanvasTool::Arrow, "Arrow", "a"),
+                                                    (CanvasTool::Line, "Line", "l"),
                                                 ] {
                                                     DropdownCheckboxItem {
                                                         checked: current_tool == ct,
@@ -4246,7 +4194,7 @@ pub fn CanvasView() -> Element {
                                     Button {
                                         variant: if current_tool == CanvasTool::Text { ButtonVariant::Primary } else { ButtonVariant::Ghost },
                                         size: ButtonSize::Sm,
-                                        title: "Text (T)",
+                                        title: "Text (t)",
                                         class: if current_tool == CanvasTool::Text {
                                             "h-9 w-9 p-0 rounded-xl shadow-sm"
                                         } else {
@@ -4318,15 +4266,14 @@ pub fn CanvasView() -> Element {
                                                                             onclick: move |_| {
                                                                                 push_history();
                                                                                 let idx_n = doc.read().nodes.len() as f64;
-                                                                                let mut nd = CanvasNode::new(
+                                                                                let nd = CanvasNode::new(
                                                                                     format!("node_{}", doc.read().nodes.len() + 1),
                                                                                     CanvasNodeKind::File { file: nf_click.clone() },
                                                                                     140.0 + (idx_n % 4.0) * 40.0,
                                                                                     140.0 + (idx_n % 4.0) * 40.0,
-                                                                                    260.0,
-                                                                                    150.0,
+                                                                                    300.0,
+                                                                                    220.0,
                                                                                 );
-                                                                                nd.color = mindvault_core::canvas::CanvasColor::Indigo;
                                                                                 doc.write().nodes.push(nd);
                                                                                 sync_to_state();
                                                                                 show_note_picker.set(false);
@@ -4358,7 +4305,7 @@ pub fn CanvasView() -> Element {
                                                 mindvault_core::db_builder::DbEngine::MongoDb => "mongodb",
                                             }.to_string();
                                             let idx_n = doc.read().nodes.len() as f64;
-                                            let mut nd = CanvasNode::new(
+                                            let nd = CanvasNode::new(
                                                 format!("node_{}", doc.read().nodes.len() + 1),
                                                 CanvasNodeKind::Schema {
                                                     title: s.name.clone(),
@@ -4367,10 +4314,9 @@ pub fn CanvasView() -> Element {
                                                 },
                                                 180.0 + (idx_n % 4.0) * 40.0,
                                                 160.0 + (idx_n % 4.0) * 40.0,
-                                                280.0,
-                                                170.0,
+                                                540.0,
+                                                320.0,
                                             );
-                                            nd.color = mindvault_core::canvas::CanvasColor::Indigo;
                                             doc.write().nodes.push(nd);
                                             sync_to_state();
                                         },

@@ -18,6 +18,7 @@ use ui::icons::{
 };
 
 use crate::i18n::strings;
+use crate::keybindings::ShortcutAction;
 use crate::state::{LeftPanel, WorkspaceState};
 use crate::views::open_settings_window;
 
@@ -53,6 +54,7 @@ pub fn LeftSidebar() -> Element {
     let query = (state.search_query)();
     let width = (state.left_sidebar_width)();
     let resizing = (state.resizing_left_sidebar)();
+    let kb = (state.keybindings)();
 
     let vault_label = vault
         .as_ref()
@@ -75,7 +77,7 @@ pub fn LeftSidebar() -> Element {
                             div { class: "flex items-center gap-0.5",
                                 button {
                                     r#type: "button",
-                                    title: "New Note (Ctrl+N)",
+                                    title: "New Note ({kb.get(ShortcutAction::NewNote)})",
                                     class: "h-7 w-7 rounded inline-flex items-center justify-center hover:bg-sidebar-accent hover:text-foreground",
                                     onclick: move |_| {
                                         state.create_untitled_note();
@@ -93,7 +95,7 @@ pub fn LeftSidebar() -> Element {
                                 }
                                 button {
                                     r#type: "button",
-                                    title: "New Folder (Ctrl+Shift+N)",
+                                    title: "New Folder ({kb.get(ShortcutAction::NewFolder)})",
                                     class: "h-7 w-7 rounded inline-flex items-center justify-center hover:bg-sidebar-accent hover:text-foreground",
                                     onclick: move |_| {
                                         state.create_untitled_folder();
@@ -422,7 +424,7 @@ pub fn LeftSidebar() -> Element {
                     }
                     button {
                         r#type: "button",
-                        title: "Settings (Ctrl+,)",
+                        title: "Settings ({kb.get(ShortcutAction::OpenSettings)})",
                         class: "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
                         onclick: move |_| open_settings_window(&state, &window),
                         SettingsIcon { size: 16 }
@@ -453,7 +455,7 @@ pub fn LeftSidebar() -> Element {
                     },
                     FilePlusIcon { size: 15, class: "text-muted-foreground shrink-0" }
                     span { class: "flex-1", "New note" }
-                    ContextMenuShortcut { "Ctrl+N" }
+                    ContextMenuShortcut { "{kb.get(ShortcutAction::NewNote)}" }
                 }
                 ContextMenuItem {
                     class: "flex items-center gap-2.5 px-2.5 py-1.5 rounded-md cursor-pointer",
@@ -462,7 +464,7 @@ pub fn LeftSidebar() -> Element {
                     },
                     FolderPlusIcon { size: 15, class: "text-muted-foreground shrink-0" }
                     span { class: "flex-1", "New folder" }
-                    ContextMenuShortcut { "Ctrl+Shift+N" }
+                    ContextMenuShortcut { "{kb.get(ShortcutAction::NewFolder)}" }
                 }
                 ContextMenuItem {
                     class: "flex items-center gap-2.5 px-2.5 py-1.5 rounded-md cursor-pointer",
@@ -821,15 +823,19 @@ fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
                                         pend.set(Some((drag_path.clone(), c.x, c.y)));
                                     }
                                 },
+                                onclick: move |_| {
+                                    if (drag_ctx.active)().is_none() {
+                                        state.open_note(click_path.clone());
+                                    }
+                                },
                                 class: if is_active {
-                                    "group w-full flex items-center justify-between gap-1 py-2 pr-2 rounded-md text-sm bg-sidebar-accent text-sidebar-accent-foreground font-medium"
+                                    "group w-full flex items-center justify-between gap-1 py-2 pr-2 rounded-md text-sm bg-sidebar-accent text-sidebar-accent-foreground font-medium cursor-pointer"
                                 } else {
-                                    "group w-full flex items-center justify-between gap-1 py-2 pr-2 rounded-md text-sm text-sidebar-foreground/80 hover:bg-sidebar-accent/60"
+                                    "group w-full flex items-center justify-between gap-1 py-2 pr-2 rounded-md text-sm text-sidebar-foreground/80 hover:bg-sidebar-accent/60 cursor-pointer"
                                 },
                                 button {
                                     r#type: "button",
-                                    class: "flex-1 flex items-center gap-1.5 min-w-0 text-left",
-                                    onclick: move |_| state.open_note(click_path.clone()),
+                                    class: "flex-1 flex items-center gap-1.5 min-w-0 text-left cursor-pointer",
                                     span { class: "truncate", "{stem_for_rename}" }
                                 }
                                 div { class: "opacity-0 group-hover:opacity-100 flex items-center gap-0.5 shrink-0 transition-opacity",
@@ -837,7 +843,8 @@ fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
                                         r#type: "button",
                                         title: "Rename",
                                         class: "h-5 w-5 rounded inline-flex items-center justify-center text-muted-foreground hover:text-foreground",
-                                        onclick: move |_| {
+                                        onclick: move |e| {
+                                            e.stop_propagation();
                                             rename_draft.set(stem_for_rename.clone());
                                             renaming.set(true);
                                         },
@@ -847,7 +854,10 @@ fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
                                         r#type: "button",
                                         title: "Delete file",
                                         class: "h-5 w-5 rounded inline-flex items-center justify-center text-muted-foreground hover:text-destructive",
-                                        onclick: move |_| state.delete_document(del_path.clone()),
+                                        onclick: move |e| {
+                                            e.stop_propagation();
+                                            state.delete_document(del_path.clone());
+                                        },
                                         TrashIcon { size: 14 }
                                     }
                                 }
