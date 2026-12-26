@@ -6,6 +6,9 @@ on:
     tags:
       - "v*"
 
+permissions:
+  contents: write
+
 jobs:
   windows:
     runs-on: windows-latest
@@ -24,8 +27,8 @@ jobs:
           cargo install dioxus-cli --locked
           cargo install cargo-wix --locked
       - name: Build Windows .msi and .exe installers
-        run: |
-          dx bundle -p desktop --release --package-types msi --package-types nsis --out-dir dist/windows
+        shell: pwsh
+        run: ./scripts/build-windows-installers.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: orynthia-windows-installers
@@ -50,6 +53,8 @@ jobs:
       - name: Install Dioxus CLI
         run: cargo install dioxus-cli --locked
       - name: Build Linux .deb, .rpm, and .AppImage installers
+        env:
+          SKIP_WINDOWS: "1"
         run: |
           chmod +x scripts/build-linux-installers.sh
           ./scripts/build-linux-installers.sh
@@ -57,3 +62,29 @@ jobs:
         with:
           name: orynthia-linux-installers
           path: dist/linux/*
+
+  release:
+    needs: [windows, linux]
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Orynthia ${{ github.ref_name }}
+          body_path: RELEASE.md
+          draft: false
+          prerelease: false
+          fail_on_unmatched_files: true
+          files: |
+            dist/**/*.msi
+            dist/**/*.exe
+            dist/**/*.deb
+            dist/**/*.rpm
+            dist/**/*.AppImage

@@ -96,7 +96,7 @@ if ((Test-Path $nsiPath) -and (Test-Path $iconPath)) {
     ${EndIf}
     ${If} $0 == ""
         SetOutPath "$TEMP"
-        File "C:\Users\it_bh\.dx\tools\MicrosoftEdgeWebView2RuntimeInstaller_x64.exe"
+        File "$env:USERPROFILE\.dx\tools\MicrosoftEdgeWebView2RuntimeInstaller_x64.exe"
         ExecWait '"$TEMP\MicrosoftEdgeWebView2RuntimeInstaller_x64.exe" /silent /install' $0
         Delete "$TEMP\MicrosoftEdgeWebView2RuntimeInstaller_x64.exe"
     ${EndIf}
