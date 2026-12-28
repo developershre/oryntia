@@ -337,9 +337,6 @@
   .bottom-11 {
     bottom: calc(var(--spacing) * 11);
   }
-  .bottom-12 {
-    bottom: calc(var(--spacing) * 12);
-  }
   .bottom-16 {
     bottom: calc(var(--spacing) * 16);
   }
@@ -486,9 +483,6 @@
   }
   .mb-4 {
     margin-bottom: calc(var(--spacing) * 4);
-  }
-  .mb-5 {
-    margin-bottom: calc(var(--spacing) * 5);
   }
   .ml-0\.5 {
     margin-left: calc(var(--spacing) * 0.5);
@@ -868,9 +862,6 @@
   .max-w-3xl {
     max-width: var(--container-3xl);
   }
-  .max-w-40 {
-    max-width: calc(var(--spacing) * 40);
-  }
   .max-w-44 {
     max-width: calc(var(--spacing) * 44);
   }
@@ -930,9 +921,6 @@
   }
   .min-w-20 {
     min-width: calc(var(--spacing) * 20);
-  }
-  .min-w-24 {
-    min-width: calc(var(--spacing) * 24);
   }
   .min-w-28 {
     min-width: calc(var(--spacing) * 28);
@@ -2208,9 +2196,6 @@
   }
   .pr-6 {
     padding-right: calc(var(--spacing) * 6);
-  }
-  .pr-7 {
-    padding-right: calc(var(--spacing) * 7);
   }
   .pr-8 {
     padding-right: calc(var(--spacing) * 8);

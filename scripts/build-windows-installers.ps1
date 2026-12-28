@@ -86,6 +86,7 @@ if ((Test-Path $nsiPath) -and (Test-Path $iconPath)) {
     }
 
     # Only run WebView2 offline installer if WebView2 Runtime is not already installed (avoids UAC/already-installed errors)
+    $webview2InstallerPath = Join-Path $env:USERPROFILE ".dx\tools\MicrosoftEdgeWebView2RuntimeInstaller_x64.exe"
     $webview2Pattern = '(?s); WebView2 installation.*?Delete "\$TEMP\\MicrosoftEdgeWebView2RuntimeInstaller_x64\.exe"'
     if ($nsi -match $webview2Pattern) {
         $webview2Safe = @'
@@ -96,11 +97,12 @@ if ((Test-Path $nsiPath) -and (Test-Path $iconPath)) {
     ${EndIf}
     ${If} $0 == ""
         SetOutPath "$TEMP"
-        File "$env:USERPROFILE\.dx\tools\MicrosoftEdgeWebView2RuntimeInstaller_x64.exe"
+        File "__WEBVIEW2_INSTALLER__"
         ExecWait '"$TEMP\MicrosoftEdgeWebView2RuntimeInstaller_x64.exe" /silent /install' $0
         Delete "$TEMP\MicrosoftEdgeWebView2RuntimeInstaller_x64.exe"
     ${EndIf}
 '@
+        $webview2Safe = $webview2Safe.Replace('__WEBVIEW2_INSTALLER__', $webview2InstallerPath)
         $nsi = '!include "LogicLib.nsh"' + "`r`n" + [regex]::Replace($nsi, $webview2Pattern, { param($m) $webview2Safe })
     }
 
