@@ -813,7 +813,7 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                                 div { class: "space-y-0.5",
                                                     div { class: "text-sm font-medium", ".oryntia JSON Index" }
                                                     div { class: "text-xs text-muted-foreground",
-                                                        "WAL mode, NORMAL sync, 16 MB page cache, and hash-based incremental indexing."
+                                                        "Local JSON index with content-hash incremental indexing."
                                                     }
                                                 }
                                                 Badge { variant: BadgeVariant::Secondary, "Active" }
@@ -1233,11 +1233,13 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                                     checked: plug_backlinks(),
                                                     on_checked_change: {
                                                         let db_p = props.app_db.clone();
+                                                        let tx_p = props.tx.clone();
                                                         move |next| {
                                                             plug_backlinks.set(next);
                                                             if let Some(ref db) = db_p {
                                                                 let _ = db.set_setting("plugin_backlinks", if next { "true" } else { "false" });
                                                             }
+                                                            let _ = tx_p.send(SettingsEvent::PluginBacklinks(next));
                                                         }
                                                     },
                                                 }
@@ -1264,11 +1266,13 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                                     checked: plug_canvas(),
                                                     on_checked_change: {
                                                         let db_p = props.app_db.clone();
+                                                        let tx_p = props.tx.clone();
                                                         move |next| {
                                                             plug_canvas.set(next);
                                                             if let Some(ref db) = db_p {
                                                                 let _ = db.set_setting("plugin_canvas", if next { "true" } else { "false" });
                                                             }
+                                                            let _ = tx_p.send(SettingsEvent::PluginCanvas(next));
                                                         }
                                                     },
                                                 }
@@ -1295,11 +1299,13 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                                     checked: plug_cmd(),
                                                     on_checked_change: {
                                                         let db_p = props.app_db.clone();
+                                                        let tx_p = props.tx.clone();
                                                         move |next| {
                                                             plug_cmd.set(next);
                                                             if let Some(ref db) = db_p {
                                                                 let _ = db.set_setting("plugin_command_palette", if next { "true" } else { "false" });
                                                             }
+                                                            let _ = tx_p.send(SettingsEvent::PluginCommandPalette(next));
                                                         }
                                                     },
                                                 }
@@ -1308,6 +1314,26 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                     },
                                     SettingsSection::PluginDailyNotes => rsx! {
                                         div { class: "rounded-lg border border-border/80 bg-card/40 divide-y divide-border/70",
+                                            div { class: "px-4 py-3 flex items-center justify-between gap-4",
+                                                div { class: "space-y-0.5",
+                                                    div { class: "text-sm font-medium", "Enable Daily Notes" }
+                                                    div { class: "text-xs text-muted-foreground", "Allow creating and opening daily journal notes." }
+                                                }
+                                                Switch {
+                                                    checked: plug_daily(),
+                                                    on_checked_change: {
+                                                        let db_p = props.app_db.clone();
+                                                        let tx_p = props.tx.clone();
+                                                        move |next| {
+                                                            plug_daily.set(next);
+                                                            if let Some(ref db) = db_p {
+                                                                let _ = db.set_setting("plugin_daily_notes", if next { "true" } else { "false" });
+                                                            }
+                                                            let _ = tx_p.send(SettingsEvent::PluginDailyNotes(next));
+                                                        }
+                                                    },
+                                                }
+                                            }
                                             div { class: "px-4 py-3 flex items-center justify-between gap-4",
                                                 div { class: "space-y-0.5",
                                                     div { class: "text-sm font-medium", "New file location" }
@@ -1358,12 +1384,25 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                         div { class: "rounded-lg border border-border/80 bg-card/40 divide-y divide-border/70",
                                             div { class: "px-4 py-3 flex items-center justify-between gap-4",
                                                 div { class: "space-y-0.5",
-                                                    div { class: "text-sm font-medium", "Debounced Autosave" }
+                                                    div { class: "text-sm font-medium", "Enable File Recovery (Autosave)" }
                                                     div { class: "text-xs text-muted-foreground",
-                                                        "Changes are written to Markdown files automatically and indexed into .oryntia/index.json."
+                                                        "Automatically save edits after a short pause and keep .oryntia/index.json updated."
                                                     }
                                                 }
-                                                Badge { variant: BadgeVariant::Secondary, "Active" }
+                                                Switch {
+                                                    checked: plug_recovery(),
+                                                    on_checked_change: {
+                                                        let db_p = props.app_db.clone();
+                                                        let tx_p = props.tx.clone();
+                                                        move |next| {
+                                                            plug_recovery.set(next);
+                                                            if let Some(ref db) = db_p {
+                                                                let _ = db.set_setting("plugin_file_recovery", if next { "true" } else { "false" });
+                                                            }
+                                                            let _ = tx_p.send(SettingsEvent::PluginFileRecovery(next));
+                                                        }
+                                                    },
+                                                }
                                             }
                                             if props.vault.is_some() {
                                                 div { class: "px-4 py-3 flex items-center justify-between gap-4",
@@ -1389,6 +1428,28 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                     },
                                     SettingsSection::PluginQuickSwitcher => rsx! {
                                         div { class: "rounded-lg border border-border/80 bg-card/40 divide-y divide-border/70",
+                                            div { class: "px-4 py-3 flex items-center justify-between gap-4",
+                                                div { class: "space-y-0.5",
+                                                    div { class: "text-sm font-medium", "Enable Quick Switcher" }
+                                                    div { class: "text-xs text-muted-foreground",
+                                                        "Open fast note lookup via ctrl+o."
+                                                    }
+                                                }
+                                                Switch {
+                                                    checked: plug_switcher(),
+                                                    on_checked_change: {
+                                                        let db_p = props.app_db.clone();
+                                                        let tx_p = props.tx.clone();
+                                                        move |next| {
+                                                            plug_switcher.set(next);
+                                                            if let Some(ref db) = db_p {
+                                                                let _ = db.set_setting("plugin_quick_switcher", if next { "true" } else { "false" });
+                                                            }
+                                                            let _ = tx_p.send(SettingsEvent::PluginQuickSwitcher(next));
+                                                        }
+                                                    },
+                                                }
+                                            }
                                             div { class: "px-4 py-3 flex items-center justify-between gap-4",
                                                 div { class: "space-y-0.5",
                                                     div { class: "text-sm font-medium", "Search Result Limit" }
@@ -1418,6 +1479,26 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                     },
                                     SettingsSection::PluginTemplates => rsx! {
                                         div { class: "rounded-lg border border-border/80 bg-card/40 divide-y divide-border/70",
+                                            div { class: "px-4 py-3 flex items-center justify-between gap-4",
+                                                div { class: "space-y-0.5",
+                                                    div { class: "text-sm font-medium", "Enable Templates" }
+                                                    div { class: "text-xs text-muted-foreground", "Allow inserting reusable templates into notes." }
+                                                }
+                                                Switch {
+                                                    checked: plug_templates(),
+                                                    on_checked_change: {
+                                                        let db_p = props.app_db.clone();
+                                                        let tx_p = props.tx.clone();
+                                                        move |next| {
+                                                            plug_templates.set(next);
+                                                            if let Some(ref db) = db_p {
+                                                                let _ = db.set_setting("plugin_templates", if next { "true" } else { "false" });
+                                                            }
+                                                            let _ = tx_p.send(SettingsEvent::PluginTemplates(next));
+                                                        }
+                                                    },
+                                                }
+                                            }
                                             div { class: "px-4 py-3 flex items-center justify-between gap-4",
                                                 div { class: "space-y-0.5",
                                                     div { class: "text-sm font-medium", "Template folder location" }

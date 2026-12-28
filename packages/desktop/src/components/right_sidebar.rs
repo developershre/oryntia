@@ -10,7 +10,7 @@ use ui::components::ui::scroll_area::{ScrollArea, ScrollAreaOrientation, ScrollA
 use ui::icons::NetworkIcon;
 
 use crate::components::AssistantChat;
-use crate::state::{RightPanel, WorkspaceState};
+use crate::state::{LeftPanel, RightPanel, WorkspaceState};
 
 /// Resizable right panel with icon tabs (Backlinks, Outgoing, Properties, Outline) and rounded pill headers.
 #[component]
@@ -86,28 +86,38 @@ pub fn RightSidebar() -> Element {
                         class: "flex-1 min-h-0",
                         ScrollAreaViewport { class: "h-full w-full overflow-y-auto overflow-x-hidden p-3.5 space-y-3.5",
                             match active {
-                                RightPanel::Backlinks => rsx! {
-                                    div { class: "space-y-2.5",
-                                        div { class: "rounded-md bg-muted/70 px-3.5 py-2 flex items-center justify-between text-sm font-medium text-foreground",
-                                            span { "Linked mentions" }
-                                            span { class: "text-muted-foreground", "{backlinks.len()}" }
-                                        }
-                                        if backlinks.is_empty() {
+                                RightPanel::Backlinks => {
+                                    if !(state.plugin_backlinks)() {
+                                        rsx! {
                                             p { class: "px-2 text-sm text-muted-foreground",
-                                                "No backlinks found."
+                                                "Backlinks plugin is disabled in Settings → Core plugins."
                                             }
-                                        } else {
-                                            div { class: "space-y-1",
-                                                for bl in backlinks {
-                                                    {
-                                                        let path = bl.source_path.clone();
-                                                        rsx! {
-                                                            button {
-                                                                r#type: "button",
-                                                                class: "w-full text-left px-2.5 py-2 rounded-md text-sm hover:bg-sidebar-accent/70 transition-colors",
-                                                                onclick: move |_| state.open_note(path.clone()),
-                                                                div { class: "font-medium text-foreground truncate", "{bl.source_title}" }
-                                                                div { class: "text-xs text-muted-foreground truncate", "[[{bl.target_text}]]" }
+                                        }
+                                    } else {
+                                        rsx! {
+                                            div { class: "space-y-2.5",
+                                                div { class: "rounded-md bg-muted/70 px-3.5 py-2 flex items-center justify-between text-sm font-medium text-foreground",
+                                                    span { "Linked mentions" }
+                                                    span { class: "text-muted-foreground", "{backlinks.len()}" }
+                                                }
+                                                if backlinks.is_empty() {
+                                                    p { class: "px-2 text-sm text-muted-foreground",
+                                                        "No backlinks found."
+                                                    }
+                                                } else {
+                                                    div { class: "space-y-1",
+                                                        for bl in backlinks {
+                                                            {
+                                                                let path = bl.source_path.clone();
+                                                                rsx! {
+                                                                    button {
+                                                                        r#type: "button",
+                                                                        class: "w-full text-left px-2.5 py-2 rounded-md text-sm hover:bg-sidebar-accent/70 transition-colors",
+                                                                        onclick: move |_| state.open_note(path.clone()),
+                                                                        div { class: "font-medium text-foreground truncate", "{bl.source_title}" }
+                                                                        div { class: "text-xs text-muted-foreground truncate", "[[{bl.target_text}]]" }
+                                                                    }
+                                                                }
                                                             }
                                                         }
                                                     }
@@ -116,42 +126,52 @@ pub fn RightSidebar() -> Element {
                                         }
                                     }
                                 },
-                                RightPanel::Outgoing => rsx! {
-                                    div { class: "space-y-2",
-                                        div { class: "rounded-md bg-muted/70 px-3 py-1.5 flex items-center justify-between text-sm font-medium text-foreground",
-                                            span { "Outgoing links" }
-                                            span { class: "text-muted-foreground", "{outgoing.len()}" }
-                                        }
-                                        if outgoing.is_empty() {
+                                RightPanel::Outgoing => {
+                                    if !(state.plugin_backlinks)() {
+                                        rsx! {
                                             p { class: "px-2 text-sm text-muted-foreground",
-                                                "No outgoing WikiLinks in this document."
+                                                "Backlinks plugin is disabled in Settings → Core plugins."
                                             }
-                                        } else {
-                                            div { class: "space-y-1",
-                                                for link in outgoing {
-                                                    {
-                                                        let target_path = link.target_path.clone();
-                                                        let target_text = link.target_text.clone();
-                                                        let resolved = link.resolved;
-                                                        rsx! {
-                                                            button {
-                                                                r#type: "button",
-                                                                class: "w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-md text-sm hover:bg-sidebar-accent/70 transition-colors",
-                                                                onclick: move |_| {
-                                                                    if let Some(p) = target_path.clone() {
-                                                                        state.open_note(p);
-                                                                    } else {
-                                                                        let base = target_text.split('|').next().unwrap_or(&target_text).split('#').next().unwrap_or(&target_text).trim().to_string();
-                                                                        state.create_new_note(base);
+                                        }
+                                    } else {
+                                        rsx! {
+                                            div { class: "space-y-2",
+                                                div { class: "rounded-md bg-muted/70 px-3 py-1.5 flex items-center justify-between text-sm font-medium text-foreground",
+                                                    span { "Outgoing links" }
+                                                    span { class: "text-muted-foreground", "{outgoing.len()}" }
+                                                }
+                                                if outgoing.is_empty() {
+                                                    p { class: "px-2 text-sm text-muted-foreground",
+                                                        "No outgoing WikiLinks in this document."
+                                                    }
+                                                } else {
+                                                    div { class: "space-y-1",
+                                                        for link in outgoing {
+                                                            {
+                                                                let target_path = link.target_path.clone();
+                                                                let target_text = link.target_text.clone();
+                                                                let resolved = link.resolved;
+                                                                rsx! {
+                                                                    button {
+                                                                        r#type: "button",
+                                                                        class: "w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-md text-sm hover:bg-sidebar-accent/70 transition-colors",
+                                                                        onclick: move |_| {
+                                                                            if let Some(p) = target_path.clone() {
+                                                                                state.open_note(p);
+                                                                            } else {
+                                                                                let base = target_text.split('|').next().unwrap_or(&target_text).split('#').next().unwrap_or(&target_text).trim().to_string();
+                                                                                state.create_new_note(base);
+                                                                            }
+                                                                        },
+                                                                        span { class: if resolved { "text-primary truncate" } else { "text-muted-foreground truncate" },
+                                                                            "[[{link.target_text}]]"
+                                                                        }
+                                                                        Badge {
+                                                                            variant: if resolved { BadgeVariant::Secondary } else { BadgeVariant::Outline },
+                                                                            class: "text-[10px] px-1.5 py-0 shrink-0",
+                                                                            if resolved { "Linked" } else { "Create" }
+                                                                        }
                                                                     }
-                                                                },
-                                                                span { class: if resolved { "text-primary truncate" } else { "text-muted-foreground truncate" },
-                                                                    "[[{link.target_text}]]"
-                                                                }
-                                                                Badge {
-                                                                    variant: if resolved { BadgeVariant::Secondary } else { BadgeVariant::Outline },
-                                                                    class: "text-[10px] px-1.5 py-0 shrink-0",
-                                                                    if resolved { "Linked" } else { "Create" }
                                                                 }
                                                             }
                                                         }
@@ -172,8 +192,22 @@ pub fn RightSidebar() -> Element {
                                         } else {
                                             div { class: "flex flex-wrap gap-1 px-1",
                                                 for tag in tags {
-                                                    Badge { variant: BadgeVariant::Secondary, class: "text-sm font-mono",
-                                                        "#{tag}"
+                                                    {
+                                                        let tag_owned = tag.clone();
+                                                        rsx! {
+                                                            button {
+                                                                r#type: "button",
+                                                                class: "cursor-pointer",
+                                                                onclick: move |_| {
+                                                                    state.left_sidebar_open.set(true);
+                                                                    state.left_panel.set(LeftPanel::Tags);
+                                                                    state.select_tag(Some(tag_owned.clone()));
+                                                                },
+                                                                Badge { variant: BadgeVariant::Secondary, class: "text-sm font-mono hover:bg-primary/20 hover:text-primary transition-colors",
+                                                                    "#{tag}"
+                                                                }
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }
@@ -217,13 +251,15 @@ pub fn RightSidebar() -> Element {
             }
             ContextMenuContent { class: "min-w-44",
                 ContextMenuLabel { "Right Panel" }
-                ContextMenuItem {
-                    onclick: move |_| state.right_panel.set(RightPanel::Backlinks),
-                    "Backlinks"
-                }
-                ContextMenuItem {
-                    onclick: move |_| state.right_panel.set(RightPanel::Outgoing),
-                    "Outgoing Links"
+                if (state.plugin_backlinks)() {
+                    ContextMenuItem {
+                        onclick: move |_| state.right_panel.set(RightPanel::Backlinks),
+                        "Backlinks"
+                    }
+                    ContextMenuItem {
+                        onclick: move |_| state.right_panel.set(RightPanel::Outgoing),
+                        "Outgoing Links"
+                    }
                 }
                 ContextMenuItem {
                     onclick: move |_| state.right_panel.set(RightPanel::Properties),

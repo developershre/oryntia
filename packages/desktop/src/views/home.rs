@@ -450,27 +450,29 @@ pub fn Home() -> Element {
                                                     PlusIcon { size: 14, class: "text-muted-foreground shrink-0" }
                                                     "{tr.add_file_property}"
                                                 }
-                                                {
-                                                    let templates = state.list_templates();
-                                                    let first_tpl = templates.first().cloned();
-                                                    rsx! {
-                                                        button {
-                                                            r#type: "button",
-                                                            class: "w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
-                                                            onclick: move |_| {
-                                                                note_menu_open.set(false);
-                                                                if let Some((_, tpl_path)) = &first_tpl {
-                                                                    state.insert_template(tpl_path);
+                                                if (state.plugin_templates)() {
+                                                    {
+                                                        let templates = state.list_templates();
+                                                        let first_tpl = templates.first().cloned();
+                                                        rsx! {
+                                                            button {
+                                                                r#type: "button",
+                                                                class: "w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
+                                                                onclick: move |_| {
+                                                                    note_menu_open.set(false);
+                                                                    if let Some((_, tpl_path)) = &first_tpl {
+                                                                        state.insert_template(tpl_path);
+                                                                    } else {
+                                                                        let folder = (state.templates_folder)();
+                                                                        state.notify(format!("Add .md files to {folder}/ to use templates"));
+                                                                    }
+                                                                },
+                                                                FilePlusIcon { size: 14, class: "text-muted-foreground shrink-0" }
+                                                                if let Some((name, _)) = templates.first() {
+                                                                    "Insert template: {name}"
                                                                 } else {
-                                                                    let folder = (state.templates_folder)();
-                                                                    state.notify(format!("Add .md files to {folder}/ to use templates"));
+                                                                    "Insert template..."
                                                                 }
-                                                            },
-                                                            FilePlusIcon { size: 14, class: "text-muted-foreground shrink-0" }
-                                                            if let Some((name, _)) = templates.first() {
-                                                                "Insert template: {name}"
-                                                            } else {
-                                                                "Insert template..."
                                                             }
                                                         }
                                                     }
@@ -899,17 +901,19 @@ pub fn Home() -> Element {
                                                         }
                                                         Kbd { class: "text-[10px] shrink-0 lowercase", "{kb.get(ShortcutAction::NewNote)}" }
                                                     }
-                                                    button {
-                                                        r#type: "button",
-                                                        class: "group rounded-xl border border-border bg-card/60 hover:bg-accent/50 hover:border-primary/40 p-3.5 text-left transition-all cursor-pointer flex items-start justify-between gap-3",
-                                                        onclick: move |_| { state.create_untitled_canvas(); },
-                                                        div { class: "flex items-start gap-3 min-w-0",
-                                                            div { class: "h-8 w-8 rounded-lg bg-emerald-500/10 text-emerald-400 flex items-center justify-center shrink-0",
-                                                                NetworkIcon { size: 16 }
-                                                            }
-                                                            div { class: "min-w-0",
-                                                                div { class: "text-xs font-semibold text-foreground", "New Canvas" }
-                                                                div { class: "text-[11px] text-muted-foreground mt-0.5", "Infinite spatial board, frames & nodes" }
+                                                    if (state.plugin_canvas)() {
+                                                        button {
+                                                            r#type: "button",
+                                                            class: "group rounded-xl border border-border bg-card/60 hover:bg-accent/50 hover:border-primary/40 p-3.5 text-left transition-all cursor-pointer flex items-start justify-between gap-3",
+                                                            onclick: move |_| { state.create_untitled_canvas(); },
+                                                            div { class: "flex items-start gap-3 min-w-0",
+                                                                div { class: "h-8 w-8 rounded-lg bg-emerald-500/10 text-emerald-400 flex items-center justify-center shrink-0",
+                                                                    NetworkIcon { size: 16 }
+                                                                }
+                                                                div { class: "min-w-0",
+                                                                    div { class: "text-xs font-semibold text-foreground", "New Canvas" }
+                                                                    div { class: "text-[11px] text-muted-foreground mt-0.5", "Infinite spatial board, frames & nodes" }
+                                                                }
                                                             }
                                                         }
                                                     }
@@ -1024,11 +1028,13 @@ pub fn Home() -> Element {
                         "New Note"
                         ContextMenuShortcut { "{kb.get(ShortcutAction::NewNote)}" }
                     }
-                    ContextMenuItem {
-                        onclick: move |_| {
-                            state.create_untitled_canvas();
-                        },
-                        "New Canvas"
+                    if (state.plugin_canvas)() {
+                        ContextMenuItem {
+                            onclick: move |_| {
+                                state.create_untitled_canvas();
+                            },
+                            "New Canvas"
+                        }
                     }
                     ContextMenuItem {
                         onclick: move |_| {

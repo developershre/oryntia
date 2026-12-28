@@ -722,11 +722,22 @@ fn render_inline_spans(spans: &[InlineSpan], mut state: WorkspaceState) -> Eleme
                         }
                     }
                 }
-                InlineSpan::Tag(tag) => rsx! {
-                    span { class: "inline-flex items-center rounded-full bg-primary/15 px-2 py-0.5 text-xs font-medium text-primary",
-                        "#{tag}"
+                InlineSpan::Tag(tag) => {
+                    let tag_owned = tag.clone();
+                    rsx! {
+                        button {
+                            r#type: "button",
+                            class: "inline-flex items-center rounded-full bg-primary/15 hover:bg-primary/25 px-2 py-0.5 text-xs font-medium text-primary cursor-pointer transition-colors",
+                            onclick: move |e| {
+                                e.stop_propagation();
+                                state.left_sidebar_open.set(true);
+                                state.left_panel.set(LeftPanel::Tags);
+                                state.select_tag(Some(tag_owned.clone()));
+                            },
+                            "#{tag}"
+                        }
                     }
-                },
+                }
                 InlineSpan::WikiLink(target) => {
                     let target_owned = target.clone();
                     let display_text = format_wikilink_display(target);

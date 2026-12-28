@@ -410,7 +410,7 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
     use_effect(move || {
         let dirty = (state.is_dirty)();
         let _content = (state.active_note_content)();
-        if !dirty {
+        if !dirty || !(state.plugin_file_recovery)() {
             return;
         }
         let ticket = autosave_gen.get().wrapping_add(1);
@@ -420,6 +420,7 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
         spawn(async move {
             tokio::time::sleep(std::time::Duration::from_millis(600)).await;
             if gen_ref.get() == ticket
+                && (save_state.plugin_file_recovery)()
                 && (save_state.is_dirty)()
                 && (save_state.active_doc_editable)()
                 && (save_state.active_note_path)().is_some()

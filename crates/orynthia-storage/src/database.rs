@@ -667,14 +667,18 @@ impl VaultDatabase {
 
     pub fn all_tags(&self) -> Result<Vec<TagCount>, StorageError> {
         let guard = self.inner.lock().expect("JSON store mutex poisoned");
-        let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+        let mut counts: BTreeMap<String, (String, usize)> = BTreeMap::new();
         for note in guard.index.notes.values() {
             for tag in &note.tags {
-                *counts.entry(tag.clone()).or_insert(0) += 1;
+                let key = tag.to_ascii_lowercase();
+                counts
+                    .entry(key)
+                    .and_modify(|(_, count)| *count += 1)
+                    .or_insert_with(|| (tag.clone(), 1));
             }
         }
         let mut list: Vec<TagCount> = counts
-            .into_iter()
+            .into_values()
             .map(|(name, count)| TagCount { name, count })
             .collect();
         list.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.cmp(&b.name)));
@@ -831,7 +835,7 @@ impl VaultDatabase {
         let mut uniq_tags = HashSet::new();
         for n in guard.index.notes.values() {
             for t in &n.tags {
-                uniq_tags.insert(t.as_str());
+                uniq_tags.insert(t.to_ascii_lowercase());
             }
         }
         Ok(VaultStats {
@@ -994,6 +998,38 @@ fn build_indexed_note(
                     collect_inline_tags(&item.spans, &mut extracted_tags);
                 }
             }
+            BlockKind::Heading { text, .. } | BlockKind::Blockquote { text } => {
+                if let Some(spans) = orynthia_core::parse_inline_line(text) {
+                    collect_wikilinks_from_spans(&spans, &mut extracted_links);
+                    collect_inline_tags(&spans, &mut extracted_tags);
+                } else {
+                    collect_tags_from_text(text, &mut extracted_tags);
+                }
+            }
+            BlockKind::Callout { title, body, .. } => {
+                for txt in [title.as_str(), body.as_str()] {
+                    for line in txt.lines() {
+                        if let Some(spans) = orynthia_core::parse_inline_line(line) {
+                            collect_wikilinks_from_spans(&spans, &mut extracted_links);
+                            collect_inline_tags(&spans, &mut extracted_tags);
+                        } else {
+                            collect_tags_from_text(line, &mut extracted_tags);
+                        }
+                    }
+                }
+            }
+            BlockKind::Table { headers, rows } => {
+                for cell in headers {
+                    collect_wikilinks_from_spans(cell, &mut extracted_links);
+                    collect_inline_tags(cell, &mut extracted_tags);
+                }
+                for row in rows {
+                    for cell in row {
+                        collect_wikilinks_from_spans(cell, &mut extracted_links);
+                        collect_inline_tags(cell, &mut extracted_tags);
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -1087,6 +1123,20 @@ fn collect_wikilinks_from_spans(spans: &[InlineSpan], out: &mut Vec<(String, Opt
     }
 }
 
+fn collect_tags_from_text(t: &str, out: &mut Vec<String>) {
+    for word in t.split_whitespace() {
+        if let Some(rest) = word.strip_prefix('#') {
+            let tag: String = rest
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '-' || *c == '_' || *c == '/')
+                .collect();
+            if !tag.is_empty() && !tag.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+                out.push(tag);
+            }
+        }
+    }
+}
+
 fn collect_inline_tags(spans: &[InlineSpan], out: &mut Vec<String>) {
     for span in spans {
         if let InlineSpan::Tag(tag) = span {
@@ -1094,17 +1144,7 @@ fn collect_inline_tags(spans: &[InlineSpan], out: &mut Vec<String>) {
                 out.push(tag.clone());
             }
         } else if let InlineSpan::Text(t) = span {
-            for word in t.split_whitespace() {
-                if let Some(rest) = word.strip_prefix('#') {
-                    let tag: String = rest
-                        .chars()
-                        .take_while(|c| c.is_alphanumeric() || *c == '-' || *c == '_')
-                        .collect();
-                    if !tag.is_empty() {
-                        out.push(tag);
-                    }
-                }
-            }
+            collect_tags_from_text(t, out);
         }
     }
 }
