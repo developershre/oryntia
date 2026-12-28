@@ -26,7 +26,7 @@ use ui::icons::{
 use crate::components::{DocumentView, LeftSidebar, RightSidebar};
 use crate::i18n::strings;
 use crate::keybindings::ShortcutAction;
-use crate::state::{ActivePage, EditorMode, LeftPanel, RightPanel, WorkspaceState};
+use crate::state::{ActivePage, EditorMode, LeftPanel, RightPanel, TemplateMode, WorkspaceState};
 use crate::views::{open_settings_window, AssistantView, CanvasView, DbBuilderView, GraphView};
 
 /// Primary Obsidian-inspired Orynthia workspace view.
@@ -452,26 +452,29 @@ pub fn Home() -> Element {
                                                 }
                                                 if (state.plugin_templates)() {
                                                     {
-                                                        let templates = state.list_templates();
-                                                        let first_tpl = templates.first().cloned();
+                                                        let template_count = state.template_count();
                                                         rsx! {
                                                             button {
                                                                 r#type: "button",
-                                                                class: "w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
+                                                                class: "w-full flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
                                                                 onclick: move |_| {
                                                                     note_menu_open.set(false);
-                                                                    if let Some((_, tpl_path)) = &first_tpl {
-                                                                        state.insert_template(tpl_path);
-                                                                    } else {
-                                                                        let folder = (state.templates_folder)();
-                                                                        state.notify(format!("Add .md files to {folder}/ to use templates"));
-                                                                    }
+                                                                    state.open_template_picker(TemplateMode::Insert);
                                                                 },
-                                                                FilePlusIcon { size: 14, class: "text-muted-foreground shrink-0" }
-                                                                if let Some((name, _)) = templates.first() {
-                                                                    "Insert template: {name}"
-                                                                } else {
-                                                                    "Insert template..."
+                                                                span { class: "flex items-center gap-2.5 min-w-0",
+                                                                    FilePlusIcon { size: 14, class: "text-muted-foreground shrink-0" }
+                                                                    span { class: "truncate",
+                                                                        if template_count > 0 {
+                                                                            "Insert template"
+                                                                        } else {
+                                                                            "Insert template…"
+                                                                        }
+                                                                    }
+                                                                }
+                                                                if template_count > 0 {
+                                                                    span { class: "text-[10px] text-muted-foreground font-mono shrink-0",
+                                                                        "{template_count}"
+                                                                    }
                                                                 }
                                                             }
                                                         }

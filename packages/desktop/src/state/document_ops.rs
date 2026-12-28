@@ -437,74 +437,6 @@ impl WorkspaceState {
         }
     }
 
-    /// List `.md` templates in the configured `Templates/` folder.
-    pub fn list_templates(&self) -> Vec<(String, PathBuf)> {
-        let Some(info) = (self.vault)() else {
-            return Vec::new();
-        };
-        let folder_name = (self.templates_folder)().trim().to_string();
-        let folder = if folder_name.is_empty() {
-            "Templates".to_string()
-        } else {
-            folder_name
-        };
-        let dir = info.root_path.join(&folder);
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            return Vec::new();
-        };
-        let mut out = Vec::new();
-        for entry in entries.flatten() {
-            let p = entry.path();
-            if p.is_file()
-                && p.extension()
-                    .and_then(|s| s.to_str())
-                    .is_some_and(|e| e.eq_ignore_ascii_case("md"))
-            {
-                if let Ok(rel) = p.strip_prefix(&info.root_path) {
-                    let name = p
-                        .file_stem()
-                        .and_then(|s| s.to_str())
-                        .unwrap_or("Template")
-                        .to_string();
-                    out.push((name, rel.to_path_buf()));
-                }
-            }
-        }
-        out.sort_by(|a, b| a.0.cmp(&b.0));
-        out
-    }
-
-    /// Insert a template from `template_rel` into the active note, substituting `{{title}}` and `{{date}}`.
-    pub fn insert_template(&mut self, template_rel: &std::path::Path) {
-        if !(self.active_doc_editable)() {
-            self.notify("Active document is read-only");
-            return;
-        }
-        let Some(info) = (self.vault)() else {
-            return;
-        };
-        let Ok(raw) = std::fs::read_to_string(info.root_path.join(template_rel)) else {
-            self.notify("Could not read template file");
-            return;
-        };
-        let title = (self.active_note_path)()
-            .and_then(|p| p.file_stem().and_then(|s| s.to_str()).map(|s| s.to_string()))
-            .unwrap_or_else(|| "Untitled".to_string());
-        let (y, m, d) = current_utc_ymd();
-        let date = format!("{y:04}-{m:02}-{d:02}");
-        let expanded = raw.replace("{{title}}", &title).replace("{{date}}", &date);
-
-        self.push_note_undo();
-        let mut cur = (self.active_note_content)();
-        if !cur.is_empty() && !cur.ends_with('\n') {
-            cur.push('\n');
-        }
-        cur.push_str(&expanded);
-        self.active_note_content.set(cur);
-        self.is_dirty.set(true);
-        self.notify("Template inserted");
-    }
-
     /// Navigate to a WikiLink target (opening an existing note or canvas, or creating a new `.md` note).
     /// Returns true if a WikiLink or Embed target refers to the Database Builder (`[[Schema]]`, `[[Schema#table]]`, `[[DB]]`, `[[DB#table]]`).
     pub fn is_schema_link(target: &str) -> bool {
@@ -1486,5 +1418,4 @@ impl WorkspaceState {
         self.refresh_active_metadata();
         true
     }
-
 }
