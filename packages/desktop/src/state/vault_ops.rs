@@ -1,22 +1,16 @@
 #![allow(dead_code)]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use dioxus::prelude::*;
 use orynthia_core::{
-    build_rag_prompt, collect_vault_docs, extract_citations, replace_block_raw, retrieve_context,
-    send_chat_request, AiConfig, AiProviderConfig, AssistantScope, ChatMessage, DocumentKind,
-    VaultInfo, VaultManager, VaultNode,
+    DocumentKind, VaultManager, VaultNode,
 };
 use orynthia_storage::{
-    BacklinkRecord, NoteSummary, OutgoingLinkRecord, RecentNoteRecord, SearchHit, TagCount,
-    VaultAppConfig, VaultAppearanceConfig, VaultDatabase, VaultEntry, VaultStats,
-    VaultWorkspaceData,
+    SearchHit, VaultDatabase, VaultStats,
 };
 
-use crate::i18n::AppLanguage;
-use crate::keybindings::KeybindingsConfig;
 use super::types::*;
 use super::workspace::WorkspaceState;
 
@@ -52,7 +46,8 @@ impl WorkspaceState {
                 self.outgoing_links.set(Vec::new());
                 self.active_tags.set(Vec::new());
                 self.recent_notes.set(Vec::new());
-                self.left_sidebar_open.set(false);
+                self.left_sidebar_open.set(true);
+                self.right_sidebar_open.set(false);
                 self.left_panel.set(LeftPanel::Explorer);
                 self.active_page.set(ActivePage::Workspace);
 
@@ -98,7 +93,7 @@ impl WorkspaceState {
 
                         self.left_sidebar_open.set(ws_data.left_open);
                         self.left_sidebar_width.set(ws_data.left_width.clamp(MIN_LEFT_SIDEBAR_WIDTH, MAX_LEFT_SIDEBAR_WIDTH));
-                        self.right_sidebar_open.set(ws_data.right_open);
+                        self.right_sidebar_open.set(false);
                         self.right_sidebar_width.set(ws_data.right_width.clamp(MIN_LEFT_SIDEBAR_WIDTH, MAX_LEFT_SIDEBAR_WIDTH));
                         self.bookmarked_notes.set(
                             ws_data.bookmarks.iter().map(PathBuf::from).collect(),
@@ -375,7 +370,7 @@ impl WorkspaceState {
     /// 1. there is at most one `TabItem::NewTab`, and only ever as the selected tab;
     /// 2. `active_tab_index` is always inside the strip;
     /// 3. the selected tab is the one holding `active_note_path`.
-    fn normalize_tabs(&mut self) {
+    pub(super) fn normalize_tabs(&mut self) {
         let tabs = (self.open_tabs)();
         if tabs.is_empty() {
             self.open_tabs.set(vec![TabItem::NewTab]);
@@ -429,5 +424,4 @@ impl WorkspaceState {
         }
     }
 
-    /// Open a new empty tab.
 }

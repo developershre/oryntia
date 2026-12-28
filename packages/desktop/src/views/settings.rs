@@ -421,54 +421,6 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                 div { class: "flex items-center gap-2 pl-2.5",
                     img { src: crate::APP_LOGO, alt: "Orynthia", class: "h-4 w-4 rounded-sm" }
                     span { class: "text-xs font-semibold text-foreground", "{window_title}" }
-
-                    Menubar { class: "h-7 border-none bg-transparent p-0 gap-0.5 shadow-none ml-1",
-                        MenubarMenu {
-                            value: "window",
-                            MenubarTrigger { class: "h-6 px-2 text-xs font-normal text-foreground/85 hover:bg-accent/80",
-                                "Window"
-                            }
-                            MenubarContent { class: "min-w-44",
-                                MenubarItem {
-                                    onclick: move |_| win_min.set_minimized(true),
-                                    "Minimize"
-                                }
-                                MenubarItem {
-                                    onclick: move |_| {
-                                        let next = !win_max.is_maximized();
-                                        win_max.set_maximized(next);
-                                    },
-                                    "Toggle Maximize"
-                                }
-                                MenubarSeparator {}
-                                MenubarItem {
-                                    destructive: true,
-                                    onclick: move |_| win_close.close(),
-                                    "Close Settings"
-                                    MenubarShortcut { "Esc" }
-                                }
-                            }
-                        }
-                        MenubarMenu {
-                            value: "view",
-                            MenubarTrigger { class: "h-6 px-2 text-xs font-normal text-foreground/85 hover:bg-accent/80",
-                                "View"
-                            }
-                            MenubarContent { class: "min-w-44",
-                                MenubarItem {
-                                    onclick: move |_| {
-                                        let next = !dark();
-                                        dark.set(next);
-                                        if let Some(ref db) = db_dark_menu {
-                                            let _ = db.set_setting("dark_mode", if next { "true" } else { "false" });
-                                        }
-                                        let _ = tx_dark_menu.send(SettingsEvent::DarkMode(next));
-                                    },
-                                    if dark() { "Switch to Light Theme" } else { "Switch to Dark Theme" }
-                                }
-                            }
-                        }
-                    }
                 }
 
                 // Draggable titlebar space

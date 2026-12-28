@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use orynthia_core::{AiProviderConfig, DocumentKind};
+use orynthia_core::AiProviderConfig;
 
 use crate::i18n::AppLanguage;
 use crate::keybindings::KeybindingsConfig;
@@ -114,5 +114,3 @@ impl TabItem {
     }
 }
 
-/// Centralized UI, vault, and SQLite index state for the Orynthia desktop app.
-#[derive(Clone, Copy)]

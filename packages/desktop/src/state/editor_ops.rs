@@ -1,22 +1,9 @@
 #![allow(dead_code)]
 
-use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use dioxus::prelude::*;
-use orynthia_core::{
-    build_rag_prompt, collect_vault_docs, extract_citations, replace_block_raw, retrieve_context,
-    send_chat_request, AiConfig, AiProviderConfig, AssistantScope, ChatMessage, DocumentKind,
-    VaultInfo, VaultManager, VaultNode,
-};
-use orynthia_storage::{
-    BacklinkRecord, NoteSummary, OutgoingLinkRecord, RecentNoteRecord, SearchHit, TagCount,
-    VaultAppConfig, VaultAppearanceConfig, VaultDatabase, VaultEntry, VaultStats,
-    VaultWorkspaceData,
-};
 
-use crate::i18n::AppLanguage;
-use crate::keybindings::KeybindingsConfig;
 use super::types::*;
 use super::workspace::WorkspaceState;
 
@@ -149,7 +136,7 @@ impl WorkspaceState {
     }
 
     /// Record a visited note in the Back/Forward navigation history.
-    fn push_nav_history(&mut self, rel_path: &std::path::Path) {
+    pub(super) fn push_nav_history(&mut self, rel_path: &std::path::Path) {
         let mut history = (self.nav_history)();
         let curr_idx = (self.nav_index)();
         if let Some(idx) = curr_idx {
@@ -738,5 +725,4 @@ impl WorkspaceState {
         });
     }
 
-    /// Reveal a file or folder in the OS file manager (Windows Explorer / Finder / xdg-open).
 }

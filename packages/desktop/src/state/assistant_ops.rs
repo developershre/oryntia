@@ -1,23 +1,15 @@
 #![allow(dead_code)]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use dioxus::prelude::*;
 use orynthia_core::{
-    build_rag_prompt, collect_vault_docs, extract_citations, replace_block_raw, retrieve_context,
-    send_chat_request, AiConfig, AiProviderConfig, AssistantScope, ChatMessage, DocumentKind,
-    VaultInfo, VaultManager, VaultNode,
-};
-use orynthia_storage::{
-    BacklinkRecord, NoteSummary, OutgoingLinkRecord, RecentNoteRecord, SearchHit, TagCount,
-    VaultAppConfig, VaultAppearanceConfig, VaultDatabase, VaultEntry, VaultStats,
-    VaultWorkspaceData,
+    build_rag_prompt, collect_vault_docs, extract_citations, retrieve_context,
+    send_chat_request, AiConfig, AiProviderConfig, ChatMessage, VaultManager,
 };
 
-use crate::i18n::AppLanguage;
-use crate::keybindings::KeybindingsConfig;
-use super::types::*;
+use super::persistence::current_utc_ymd;
 use super::workspace::WorkspaceState;
 
 impl WorkspaceState {
@@ -178,9 +170,7 @@ impl WorkspaceState {
             let provider_name = config.provider.display_name().to_string();
 
             tokio::select! {
-                _ = cancel_notify.notified() => {
-                    return;
-                }
+                _ = cancel_notify.notified() => {}
                 result = send_chat_request(&config, &system_prompt, &history) => {
                     if req_id_sig() != req_id {
                         return;

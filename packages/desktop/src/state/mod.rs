@@ -1,5 +1,5 @@
-//! Application state split cleanly into UI/component state (	ypes, workspace)
-//! and domain/business logic (ault_ops, editor_ops, document_ops, ssistant_ops, persistence).
+//! Application state split cleanly into UI/component state (`types`, `workspace`)
+//! and domain/business logic (`vault_ops`, `editor_ops`, `document_ops`, `assistant_ops`, `persistence`).
 
 mod assistant_ops;
 mod document_ops;

@@ -819,16 +819,17 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                     }
                 }
 
-                if !ctrl && !alt && matches!(e.key(), Key::Backspace | Key::Delete) {
-                    if (state.active_page)() == state::ActivePage::Workspace
-                        && (state.active_note_path)().is_some()
-                        && (state.active_doc_editable)()
-                    {
-                        let mut st = state;
-                        spawn(async move {
-                            st.delete_selected_note_lines().await;
-                        });
-                    }
+                if !ctrl
+                    && !alt
+                    && matches!(e.key(), Key::Backspace | Key::Delete)
+                    && (state.active_page)() == state::ActivePage::Workspace
+                    && (state.active_note_path)().is_some()
+                    && (state.active_doc_editable)()
+                {
+                    let mut st = state;
+                    spawn(async move {
+                        st.delete_selected_note_lines().await;
+                    });
                 }
 
                 // Keep `ctrl+shift+z` as secondary redo alias and `ctrl+1..9` tab switching

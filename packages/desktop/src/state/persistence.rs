@@ -1,17 +1,10 @@
 #![allow(dead_code)]
 
-use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use dioxus::prelude::*;
-use orynthia_core::{
-    build_rag_prompt, collect_vault_docs, extract_citations, replace_block_raw, retrieve_context,
-    send_chat_request, AiConfig, AiProviderConfig, AssistantScope, ChatMessage, DocumentKind,
-    VaultInfo, VaultManager, VaultNode,
-};
 use orynthia_storage::{
-    BacklinkRecord, NoteSummary, OutgoingLinkRecord, RecentNoteRecord, SearchHit, TagCount,
-    VaultAppConfig, VaultAppearanceConfig, VaultDatabase, VaultEntry, VaultStats,
+    VaultAppConfig, VaultAppearanceConfig, VaultDatabase,
     VaultWorkspaceData,
 };
 
@@ -90,8 +83,7 @@ impl WorkspaceState {
         self.status_message.set(Some(msg.into()));
     }
 
-    /// Open a native folder picker and load the selected directory as an Orynthia vault.
-
+    /// Persist current vault's layout, tabs, active file, and bookmarks to `.orynthia/workspace.json`.
     pub fn save_vault_workspace(&self) {
         let Some(database) = (self.db)() else {
             return;
@@ -153,7 +145,6 @@ impl WorkspaceState {
         });
     }
 
-    /// Close the currently active tab.
 }
 
 fn installed_app_data_dir() -> PathBuf {
@@ -202,7 +193,7 @@ pub fn open_app_settings_db() -> Option<VaultDatabase> {
     VaultDatabase::open_at(&target_db).ok()
 }
 
-fn current_utc_ymd() -> (i32, u32, u32) {
+pub(super) fn current_utc_ymd() -> (i32, u32, u32) {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)

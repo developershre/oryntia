@@ -1,24 +1,24 @@
 #![allow(dead_code)]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use dioxus::prelude::*;
 use orynthia_core::{
-    build_rag_prompt, collect_vault_docs, extract_citations, replace_block_raw, retrieve_context,
-    send_chat_request, AiConfig, AiProviderConfig, AssistantScope, ChatMessage, DocumentKind,
-    VaultInfo, VaultManager, VaultNode,
+    AiProviderConfig, AssistantScope, ChatMessage, DocumentKind,
+    VaultInfo, VaultNode,
 };
 use orynthia_storage::{
-    BacklinkRecord, NoteSummary, OutgoingLinkRecord, RecentNoteRecord, SearchHit, TagCount,
-    VaultAppConfig, VaultAppearanceConfig, VaultDatabase, VaultEntry, VaultStats,
-    VaultWorkspaceData,
+    BacklinkRecord, NoteSummary, OutgoingLinkRecord, RecentNoteRecord, TagCount, VaultDatabase, VaultEntry, VaultStats,
 };
 
 use crate::i18n::AppLanguage;
 use crate::keybindings::KeybindingsConfig;
+use super::persistence::open_app_settings_db;
 use super::types::*;
 
+/// Centralized UI, vault, and SQLite index state for the Orynthia desktop app.
+#[derive(Clone, Copy)]
 pub struct WorkspaceState {
     pub dark_mode: Signal<bool>,
     pub left_sidebar_open: Signal<bool>,
@@ -283,7 +283,7 @@ impl WorkspaceState {
 
         Self {
             dark_mode: use_signal(|| initial_dark),
-            left_sidebar_open: use_signal(|| false),
+            left_sidebar_open: use_signal(|| true),
             left_sidebar_width: use_signal(|| initial_left_w),
             resizing_left_sidebar: use_signal(|| false),
             right_sidebar_open: use_signal(|| false),
@@ -383,12 +383,4 @@ impl WorkspaceState {
         }
     }
 
-    /// Open the vault captured while building the state. Runs exactly once, on
-    /// the first render — see `App` in `main.rs`.
-    ///
-    /// This cannot live in [`Self::new`]: that function re-executes on every
-    /// render because it builds the component's hooks, so leaving it there
-    /// re-opened the vault — resetting `active_note_path`, the tab strip and a
-    /// full SQLite index rebuild — any time `App` re-rendered (theme toggle,
-    /// opening a dialog, dragging a sidebar).
 }

@@ -1,22 +1,12 @@
 #![allow(dead_code)]
 
-use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use dioxus::prelude::*;
 use orynthia_core::{
-    build_rag_prompt, collect_vault_docs, extract_citations, replace_block_raw, retrieve_context,
-    send_chat_request, AiConfig, AiProviderConfig, AssistantScope, ChatMessage, DocumentKind,
-    VaultInfo, VaultManager, VaultNode,
-};
-use orynthia_storage::{
-    BacklinkRecord, NoteSummary, OutgoingLinkRecord, RecentNoteRecord, SearchHit, TagCount,
-    VaultAppConfig, VaultAppearanceConfig, VaultDatabase, VaultEntry, VaultStats,
-    VaultWorkspaceData,
+    replace_block_raw, DocumentKind, VaultManager, VaultNode,
 };
 
-use crate::i18n::AppLanguage;
-use crate::keybindings::KeybindingsConfig;
 use super::persistence::current_utc_ymd;
 use super::types::*;
 use super::workspace::WorkspaceState;
@@ -84,7 +74,7 @@ impl WorkspaceState {
         self.open_note_with_history(rel_path, true);
     }
 
-    fn open_note_with_history(&mut self, rel_path: PathBuf, record_history: bool) {
+    pub(super) fn open_note_with_history(&mut self, rel_path: PathBuf, record_history: bool) {
         // Never point a tab at a file we cannot actually show: otherwise the
         // strip highlights a document while the workspace falls back to the
         // empty "New tab" screen.
@@ -136,7 +126,7 @@ impl WorkspaceState {
         self.normalize_tabs();
     }
 
-    fn open_note_in_current_tab(&mut self, rel_path: PathBuf) {
+    pub(super) fn open_note_in_current_tab(&mut self, rel_path: PathBuf) {
         let Some(info) = (self.vault)() else {
             return;
         };
@@ -978,8 +968,7 @@ impl WorkspaceState {
         }
     }
 
-    /// Persist current vault's layout, tabs, active file, and bookmarks to `.oryntia/workspace.json`.
-
+    /// Close the currently active tab.
     pub fn close_active_tab(&mut self) {
         let idx = (self.active_tab_index)();
         self.close_tab(idx);
@@ -1498,5 +1487,4 @@ impl WorkspaceState {
         true
     }
 
-    /// Return the currently selected user-defined AI provider, if any.
 }

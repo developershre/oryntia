@@ -1117,7 +1117,7 @@ pub fn NoteCardNode(
                 }
             }
             DocumentKind::Database => {
-                if let Some(schema_doc) = serde_json::from_str::<DbSchemaDocument>(raw).ok() {
+                if let Ok(schema_doc) = serde_json::from_str::<DbSchemaDocument>(raw) {
                     let box_h = (body_bottom - body_top).max(64.0);
                     items.push(NoteDrawItem::SchemaBox {
                         x: x + pad_x,
