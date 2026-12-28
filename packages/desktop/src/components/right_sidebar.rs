@@ -73,11 +73,11 @@ pub fn RightSidebar() -> Element {
                     ScrollArea {
                         orientation: ScrollAreaOrientation::Vertical,
                         class: "flex-1 min-h-0",
-                        ScrollAreaViewport { class: "h-full w-full overflow-y-auto overflow-x-hidden p-3 space-y-3",
+                        ScrollAreaViewport { class: "h-full w-full overflow-y-auto overflow-x-hidden p-3.5 space-y-3.5",
                             match active {
                                 RightPanel::Backlinks => rsx! {
-                                    div { class: "space-y-2",
-                                        div { class: "rounded-md bg-muted/70 px-3 py-1.5 flex items-center justify-between text-sm font-medium text-foreground",
+                                    div { class: "space-y-2.5",
+                                        div { class: "rounded-md bg-muted/70 px-3.5 py-2 flex items-center justify-between text-sm font-medium text-foreground",
                                             span { "Linked mentions" }
                                             span { class: "text-muted-foreground", "{backlinks.len()}" }
                                         }

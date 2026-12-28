@@ -19,9 +19,9 @@ impl TextareaSize {
     /// The size's minimum height, padding, and text classes.
     pub const fn class(self) -> &'static str {
         match self {
-            Self::Sm => "min-h-16 px-2.5 py-1.5 text-xs",
-            Self::Md => "min-h-24 px-3 py-2 text-sm",
-            Self::Lg => "min-h-32 px-4 py-3 text-base",
+            Self::Sm => "min-h-16 px-3 py-2 text-xs",
+            Self::Md => "min-h-24 px-4 py-3 text-sm",
+            Self::Lg => "min-h-32 px-5 py-3.5 text-base",
         }
     }
 }
@@ -38,7 +38,7 @@ pub enum TextareaVariant {
     Soft,
 }
 
-const TEXTAREA_BASE_CLASS: &str = "flex min-h-24 w-full rounded-md border bg-background px-3 py-2 text-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50";
+const TEXTAREA_BASE_CLASS: &str = "flex min-h-24 w-full rounded-md border bg-background px-4 py-3 text-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50";
 const TEXTAREA_CORE_CLASS: &str = "flex w-full rounded-md border transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50";
 
 const fn textarea_surface_class(variant: TextareaVariant, invalid: bool) -> &'static str {

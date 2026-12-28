@@ -1,13 +1,18 @@
 use dioxus::desktop::use_window;
 use dioxus::prelude::*;
 use mindvault_core::DocumentKind;
-use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};
-use ui::components::ui::input::{Input, InputSize, InputVariant};
+use ui::components::ui::badge::{Badge, BadgeVariant};
+use ui::components::ui::button::{button_class, Button, ButtonSize, ButtonVariant};
 use ui::components::ui::context_menu::{
     ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut,
     ContextMenuTrigger,
 };
+use ui::components::ui::density::use_density;
+use ui::components::ui::dropdown::{
+    Dropdown, DropdownContent, DropdownItem, DropdownLabel, DropdownSeparator, DropdownTrigger,
+};
 use ui::components::ui::kbd::Kbd;
+use ui::components::ui::overlay::{OverlayAlign, OverlaySide};
 use ui::icons::{
     ArrowDiagonalIcon, ArrowLeftIcon, ArrowRightIcon, BookOpenIcon, ChevronDownIcon,
     ChevronRightIcon, CloseIcon, CodeIcon, ColumnsIcon, CopyIcon, FilePlusIcon, FolderOpenIcon,
@@ -94,40 +99,6 @@ pub fn Home() -> Element {
                                         ArrowRightIcon { size: 16 }
                                     }
                                 }
-                                if active_note.is_some() {
-                                    div { class: "flex items-center gap-1.5 min-w-0",
-                                        Input {
-                                            size: InputSize::Sm,
-                                            variant: InputVariant::Ghost,
-                                            title: "Edit title to rename file",
-                                            class: "min-w-28 max-w-64 h-7 px-2 text-xs font-medium text-foreground/90 truncate",
-                                            value: title_draft(),
-                                            on_value_change: move |val: String| {
-                                                title_draft.set(val.clone());
-                                                state.rename_active_document(val, false);
-                                                tracked_title_path.set((state.active_note_path)());
-                                            },
-                                            onkeydown: move |e: KeyboardEvent| {
-                                                if e.key() == Key::Enter {
-                                                    state.rename_active_document(title_draft(), true);
-                                                    tracked_title_path.set((state.active_note_path)());
-                                                }
-                                            },
-                                            onblur: move |_| {
-                                                state.rename_active_document(title_draft(), true);
-                                                tracked_title_path.set(None);
-                                            },
-                                        }
-                                        if (state.is_dirty)() {
-                                            span {
-                                                title: "Unsaved changes",
-                                                class: "h-1.5 w-1.5 rounded-full bg-amber-400 shrink-0",
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    span { class: "text-foreground/90 font-medium truncate", "{tr.new_tab}" }
-                                }
                             }
 
                             if let Some(rel_path_for_menu) = active_note.clone() {
@@ -173,43 +144,152 @@ pub fn Home() -> Element {
                                     if editable && doc_kind == DocumentKind::Markdown {
                                         {
                                             let note_rel_canvas = rel_path_for_menu.to_string_lossy().replace('\\', "/");
+                                            let density = use_density();
+                                            let hdr_trigger_cls = button_class(
+                                                ButtonVariant::Ghost,
+                                                ButtonSize::Sm,
+                                                density,
+                                                "h-7 px-2 text-[11px] text-muted-foreground hover:text-foreground gap-1",
+                                            );
+                                            let mut db_files: Vec<String> = Vec::new();
+                                            let mut canvas_files: Vec<String> = Vec::new();
+                                            fn collect_vault_links(
+                                                nodes: &[mindvault_core::VaultNode],
+                                                dbs: &mut Vec<String>,
+                                                canvases: &mut Vec<String>,
+                                            ) {
+                                                for n in nodes {
+                                                    match n {
+                                                        mindvault_core::VaultNode::Note { relative_path, kind: DocumentKind::Database, .. } if dbs.len() < 64 => {
+                                                            dbs.push(relative_path.to_string_lossy().replace('\\', "/"));
+                                                        }
+                                                        mindvault_core::VaultNode::Note { relative_path, kind: DocumentKind::Canvas, .. } if canvases.len() < 64 => {
+                                                            canvases.push(relative_path.to_string_lossy().replace('\\', "/"));
+                                                        }
+                                                        mindvault_core::VaultNode::Folder { children, .. } => collect_vault_links(children, dbs, canvases),
+                                                        _ => {}
+                                                    }
+                                                }
+                                            }
+                                            collect_vault_links(&(state.vault_tree)(), &mut db_files, &mut canvas_files);
+                                            db_files.sort();
+                                            canvas_files.sort();
+                                            let active_db_name = (state.db_schema)().name;
                                             rsx! {
                                                 div { class: "h-4 w-px bg-border/70 mx-0.5" }
-                                                Button {
-                                                    variant: ButtonVariant::Ghost,
-                                                    size: ButtonSize::Sm,
-                                                    class: "h-7 px-2 text-[11px] text-muted-foreground hover:text-foreground gap-1",
-                                                    title: "Embed active DB Schema into this note (![[Schema]])",
-                                                    onclick: move |_| {
-                                                        state.push_note_undo();
-                                                        let mut cur = (state.active_note_content)();
-                                                        if !cur.is_empty() && !cur.ends_with('\n') {
-                                                            cur.push('\n');
-                                                        }
-                                                        cur.push_str("\n![[Schema]]\n");
-                                                        state.active_note_content.set(cur);
-                                                        state.is_dirty.set(true);
-                                                        state.notify("Embedded ![[Schema]] in note");
-                                                    },
-                                                    LinkIcon { size: 12 }
-                                                    "Schema"
-                                                }
-                                                Button {
-                                                    variant: ButtonVariant::Ghost,
-                                                    size: ButtonSize::Sm,
-                                                    class: "h-7 px-2 text-[11px] text-muted-foreground hover:text-foreground gap-1",
-                                                    title: "Add this note to Canvas",
-                                                    onclick: move |_| {
-                                                        state.add_node_to_active_canvas(
-                                                            mindvault_core::canvas::CanvasNodeKind::File {
-                                                                file: note_rel_canvas.clone(),
+                                                Dropdown {
+                                                    DropdownTrigger {
+                                                        class: hdr_trigger_cls.clone(),
+                                                        title: "Embed Database Schema (resizable)",
+                                                        LinkIcon { size: 12 }
+                                                        "Schema"
+                                                    }
+                                                    DropdownContent {
+                                                        side: OverlaySide::Bottom,
+                                                        align: OverlayAlign::End,
+                                                        side_offset: 6,
+                                                        class: "min-w-56 p-1",
+                                                        DropdownLabel { "Embed Database Schema" }
+                                                        DropdownSeparator {}
+                                                        DropdownItem {
+                                                            class: "justify-between gap-2 text-xs",
+                                                            onclick: move |_| {
+                                                                state.push_note_undo();
+                                                                let mut cur = (state.active_note_content)();
+                                                                if !cur.is_empty() && !cur.ends_with('\n') {
+                                                                    cur.push('\n');
+                                                                }
+                                                                cur.push_str("\n![[Schema|360]]\n");
+                                                                state.active_note_content.set(cur);
+                                                                state.is_dirty.set(true);
+                                                                state.notify("Embedded ![[Schema|360]] in note");
                                                             },
-                                                            300.0,
-                                                            220.0,
-                                                        );
-                                                    },
-                                                    NetworkIcon { size: 12 }
-                                                    "Canvas"
+                                                            span { class: "font-mono truncate", "{active_db_name}" }
+                                                            Badge { variant: BadgeVariant::Default, class: "text-[9px] px-1 py-0 shrink-0", "Active" }
+                                                        }
+                                                        if !db_files.is_empty() {
+                                                            DropdownSeparator {}
+                                                            for dbf in db_files {
+                                                                {
+                                                                    let dbf_click = dbf.clone();
+                                                                    rsx! {
+                                                                        DropdownItem {
+                                                                            class: "justify-between gap-2 text-xs",
+                                                                            onclick: move |_| {
+                                                                                state.push_note_undo();
+                                                                                let mut cur = (state.active_note_content)();
+                                                                                if !cur.is_empty() && !cur.ends_with('\n') {
+                                                                                    cur.push('\n');
+                                                                                }
+                                                                                cur.push_str(&format!("\n![[{dbf_click}|360]]\n"));
+                                                                                state.active_note_content.set(cur);
+                                                                                state.is_dirty.set(true);
+                                                                                state.notify(format!("Embedded ![[{dbf_click}|360]]"));
+                                                                            },
+                                                                            span { class: "font-mono truncate", "{dbf}" }
+                                                                            Badge { variant: BadgeVariant::Secondary, class: "text-[9px] px-1 py-0 shrink-0", "DB" }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                Dropdown {
+                                                    DropdownTrigger {
+                                                        class: hdr_trigger_cls,
+                                                        title: "Connect Canvas (embed or send note)",
+                                                        NetworkIcon { size: 12 }
+                                                        "Canvas"
+                                                    }
+                                                    DropdownContent {
+                                                        side: OverlaySide::Bottom,
+                                                        align: OverlayAlign::End,
+                                                        side_offset: 6,
+                                                        class: "min-w-56 p-1",
+                                                        DropdownLabel { "Canvas Integration" }
+                                                        DropdownSeparator {}
+                                                        DropdownItem {
+                                                            class: "text-xs",
+                                                            onclick: move |_| {
+                                                                state.add_node_to_active_canvas(
+                                                                    mindvault_core::canvas::CanvasNodeKind::File {
+                                                                        file: note_rel_canvas.clone(),
+                                                                    },
+                                                                    300.0,
+                                                                    220.0,
+                                                                );
+                                                            },
+                                                            "Send Note to Canvas"
+                                                        }
+                                                        if !canvas_files.is_empty() {
+                                                            DropdownSeparator {}
+                                                            DropdownLabel { "Embed Canvas in Note" }
+                                                            for cf in canvas_files {
+                                                                {
+                                                                    let cf_click = cf.clone();
+                                                                    rsx! {
+                                                                        DropdownItem {
+                                                                            class: "justify-between gap-2 text-xs",
+                                                                            onclick: move |_| {
+                                                                                state.push_note_undo();
+                                                                                let mut cur = (state.active_note_content)();
+                                                                                if !cur.is_empty() && !cur.ends_with('\n') {
+                                                                                    cur.push('\n');
+                                                                                }
+                                                                                cur.push_str(&format!("\n![[{cf_click}|360]]\n"));
+                                                                                state.active_note_content.set(cur);
+                                                                                state.is_dirty.set(true);
+                                                                                state.notify(format!("Embedded ![[{cf_click}|360]]"));
+                                                                            },
+                                                                            span { class: "font-mono truncate", "{cf}" }
+                                                                            Badge { variant: BadgeVariant::Secondary, class: "text-[9px] px-1 py-0 shrink-0", "CANVAS" }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }

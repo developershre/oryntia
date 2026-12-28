@@ -469,6 +469,84 @@ enum NoteDrawItem {
         y: f64,
         text: String,
     },
+    SchemaBox {
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+        schema: DbSchemaDocument,
+    },
+    CanvasBox {
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+        title: String,
+        doc: mindvault_core::CanvasDocument,
+    },
+}
+
+fn resolve_canvas_target(
+    target: &str,
+    vault_root: Option<&std::path::Path>,
+) -> Option<(String, mindvault_core::CanvasDocument)> {
+    let base = target
+        .split('|')
+        .next()
+        .unwrap_or(target)
+        .split('#')
+        .next()
+        .unwrap_or("")
+        .trim();
+    if base.is_empty() {
+        return None;
+    }
+    let lower = base.to_ascii_lowercase();
+    if lower.ends_with(".canvas") {
+        if let Some(root) = vault_root {
+            if let Ok(raw) = std::fs::read_to_string(root.join(base)) {
+                let doc = mindvault_core::CanvasDocument::from_json(&raw);
+                let title = std::path::Path::new(base)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(base)
+                    .to_string();
+                return Some((title, doc));
+            }
+        }
+    }
+    None
+}
+
+fn resolve_schema_target(
+    target: &str,
+    vault_root: Option<&std::path::Path>,
+    active: Option<&DbSchemaDocument>,
+) -> Option<DbSchemaDocument> {
+    let base = target
+        .split('|')
+        .next()
+        .unwrap_or(target)
+        .split('#')
+        .next()
+        .unwrap_or("")
+        .trim();
+    if base.is_empty() {
+        return None;
+    }
+    let lower = base.to_ascii_lowercase();
+    if lower.ends_with(".dbschema") || lower.ends_with(".erd") {
+        if let Some(root) = vault_root {
+            let direct = root.join(base);
+            if let Ok(raw) = std::fs::read_to_string(&direct) {
+                return Some(DbSchemaDocument::from_json(&raw));
+            }
+        }
+    }
+    if lower == "schema" || lower == "db" || lower == "database" {
+        return active.cloned();
+    }
+    None
 }
 
 fn callout_accent(kind: &str) -> &'static str {
@@ -488,6 +566,8 @@ pub fn NoteCardNode(
     file: String,
     vault_root: Option<std::path::PathBuf>,
     watcher_gen: u64,
+    #[props(default)] active_db_schema: Option<DbSchemaDocument>,
+    #[props(default = 0.0)] scroll_y: f64,
     is_selected: bool,
     dark: bool,
     figma_blue: String,
@@ -499,6 +579,7 @@ pub fn NoteCardNode(
     let radius = node.border_radius.unwrap_or(10.0).min(16.0);
     let stroke_w = if is_selected { node.border_width.max(1.8) } else { node.border_width.max(1.0) };
     let clip_id = format!("canvas-note-clip-{}", safe_svg_id(&node.id));
+    let body_clip_id = format!("canvas-note-body-clip-{}", safe_svg_id(&node.id));
     let fade_id = format!("canvas-note-fade-{}", safe_svg_id(&node.id));
 
     let (fill_col, border_col, text_col, muted_col, divider_col) =
@@ -548,7 +629,8 @@ pub fn NoteCardNode(
     let header_h = 34.0_f64;
     let footer_h = if h >= 122.0 { 22.0 } else { 0.0 };
     let body_top = y + header_h + 10.0;
-    let body_bottom = y + h - footer_h - 8.0;
+    let visible_bottom = y + h - footer_h - 8.0;
+    let body_bottom = visible_bottom + 2400.0;
     let pad_x = 13.0_f64;
     let inner_w = (w - pad_x * 2.0).max(40.0);
 
@@ -557,6 +639,7 @@ pub fn NoteCardNode(
     let mut word_count = 0usize;
     let mut items: Vec<NoteDrawItem> = Vec::new();
     let mut has_overflow = false;
+    let mut content_end_y = body_top;
 
     if let Some(ref raw) = raw_content {
         word_count = if doc_kind == DocumentKind::Markdown {
@@ -653,6 +736,48 @@ pub fn NoteCardNode(
                                 has_overflow = true;
                             }
                             cy += 5.0;
+
+                            // Render embedded DB Schema or Canvas diagrams inside the Note Card on Canvas
+                            for sp in spans {
+                                if let InlineSpan::Embed(t) | InlineSpan::WikiLink(t) = sp {
+                                    if let Some(schema_doc) = resolve_schema_target(
+                                        t,
+                                        vault_root.as_deref(),
+                                        active_db_schema.as_ref(),
+                                    ) {
+                                        let avail_h = body_bottom - cy;
+                                        if avail_h >= 64.0 {
+                                            let box_h = avail_h.min(180.0);
+                                            items.push(NoteDrawItem::SchemaBox {
+                                                x: x + pad_x,
+                                                y: cy,
+                                                w: inner_w,
+                                                h: box_h,
+                                                schema: schema_doc,
+                                            });
+                                            cy += box_h + 6.0;
+                                        } else {
+                                            has_overflow = true;
+                                        }
+                                    } else if let Some((ctitle, cdoc)) = resolve_canvas_target(t, vault_root.as_deref()) {
+                                        let avail_h = body_bottom - cy;
+                                        if avail_h >= 64.0 {
+                                            let box_h = avail_h.min(170.0);
+                                            items.push(NoteDrawItem::CanvasBox {
+                                                x: x + pad_x,
+                                                y: cy,
+                                                w: inner_w,
+                                                h: box_h,
+                                                title: ctitle,
+                                                doc: cdoc,
+                                            });
+                                            cy += box_h + 6.0;
+                                        } else {
+                                            has_overflow = true;
+                                        }
+                                    }
+                                }
+                            }
                         }
                         BlockKind::List { ordered, items: list_items } => {
                             saw_body_besides_heading = true;
@@ -937,7 +1062,9 @@ pub fn NoteCardNode(
                         y: cy + 12.0,
                         text: "Empty note — click to write".to_string(),
                     });
+                    cy += 20.0;
                 }
+                content_end_y = cy;
             }
             DocumentKind::Csv => {
                 let mut rows_raw = raw.lines().filter(|l| !l.trim().is_empty());
@@ -971,35 +1098,41 @@ pub fn NoteCardNode(
                 });
             }
             DocumentKind::Canvas => {
-                let summary = serde_json::from_str::<mindvault_core::CanvasDocument>(raw)
-                    .map(|cd| format!("{} nodes · {} connectors", cd.nodes.len(), cd.edges.len()))
-                    .unwrap_or_else(|_| "Visual canvas document".to_string());
-                items.push(NoteDrawItem::MutedHint {
-                    x: x + pad_x,
-                    y: body_top + 18.0,
-                    text: summary,
-                });
-                if body_top + 38.0 <= body_bottom {
+                if let Ok(cd) = serde_json::from_str::<mindvault_core::CanvasDocument>(raw) {
+                    let box_h = (body_bottom - body_top).max(64.0);
+                    items.push(NoteDrawItem::CanvasBox {
+                        x: x + pad_x,
+                        y: body_top,
+                        w: inner_w,
+                        h: box_h,
+                        title: display_title.clone(),
+                        doc: cd,
+                    });
+                } else {
                     items.push(NoteDrawItem::MutedHint {
                         x: x + pad_x,
-                        y: body_top + 36.0,
-                        text: "Click to open canvas".to_string(),
+                        y: body_top + 18.0,
+                        text: "Visual canvas document".to_string(),
                     });
                 }
             }
             DocumentKind::Database => {
-                let parsed = serde_json::from_str::<DbSchemaDocument>(raw).ok();
-                let summary = parsed
-                    .map(|d| {
-                        let cols: usize = d.tables.iter().map(|t| t.columns.len()).sum();
-                        format!("{} tables · {} cols ({})", d.tables.len(), cols, d.engine.label())
-                    })
-                    .unwrap_or_else(|| "Database schema file".to_string());
-                items.push(NoteDrawItem::MutedHint {
-                    x: x + pad_x,
-                    y: body_top + 18.0,
-                    text: summary,
-                });
+                if let Some(schema_doc) = serde_json::from_str::<DbSchemaDocument>(raw).ok() {
+                    let box_h = (body_bottom - body_top).max(64.0);
+                    items.push(NoteDrawItem::SchemaBox {
+                        x: x + pad_x,
+                        y: body_top,
+                        w: inner_w,
+                        h: box_h,
+                        schema: schema_doc,
+                    });
+                } else {
+                    items.push(NoteDrawItem::MutedHint {
+                        x: x + pad_x,
+                        y: body_top + 18.0,
+                        text: "Database schema file".to_string(),
+                    });
+                }
             }
             _ => {
                 // Code / JSON / YAML / Text preview with line numbers
@@ -1064,6 +1197,15 @@ pub fn NoteCardNode(
     let path_max_chars = ((w - 118.0) / 5.7).max(8.0) as usize;
     let shown_path = truncate_chars(&file, path_max_chars);
 
+    let visible_h = (visible_bottom - body_top).max(20.0);
+    let max_scroll = (content_end_y - visible_bottom).max(0.0);
+    let cur_scroll = scroll_y.clamp(0.0, max_scroll);
+    if max_scroll > 1.0 && cur_scroll < max_scroll - 2.0 {
+        has_overflow = true;
+    } else if max_scroll <= 1.0 {
+        has_overflow = false;
+    }
+
     rsx! {
         g {
             defs {
@@ -1075,6 +1217,14 @@ pub fn NoteCardNode(
                         height: "{h}",
                         rx: "{radius}",
                         ry: "{radius}",
+                    }
+                }
+                clipPath { id: "{body_clip_id}",
+                    rect {
+                        x: "{x}",
+                        y: "{y + header_h + 1.0}",
+                        width: "{w}",
+                        height: "{(h - header_h - footer_h - 2.0).max(1.0)}",
                     }
                 }
                 linearGradient { id: "{fade_id}", x1: "0", y1: "0", x2: "0", y2: "1",
@@ -1165,8 +1315,10 @@ pub fn NoteCardNode(
                     }
                 }
 
-                // Body rendered blocks
-                for item in items {
+                // Body rendered blocks (clipped & scrollable)
+                g { clip_path: "url(#{body_clip_id})",
+                    g { transform: "translate(0, {-cur_scroll:.1})",
+                        for item in items {
                     match item {
                         NoteDrawItem::TagStrip { y: ty, tags: tlist } => {
                             let mut tx = x + pad_x;
@@ -1485,6 +1637,210 @@ pub fn NoteCardNode(
                                 "{htxt}"
                             }
                         },
+                        NoteDrawItem::CanvasBox { x: cx_box, y: cy_box, w: cw, h: ch, title: ctitle, doc: cdoc } => {
+                            let box_bg = if dark { "rgba(9,9,11,0.72)" } else { "rgba(248,250,252,0.9)" };
+                            let node_fill = if dark { "#1e293b" } else { "#e2e8f0" };
+                            let node_stroke = if dark { "#475569" } else { "#94a3b8" };
+                            let mut min_x = f64::MAX;
+                            let mut min_y = f64::MAX;
+                            let mut max_x = f64::MIN;
+                            let mut max_y = f64::MIN;
+                            for cn in &cdoc.nodes {
+                                min_x = min_x.min(cn.x);
+                                min_y = min_y.min(cn.y);
+                                max_x = max_x.max(cn.x + cn.width.max(20.0));
+                                max_y = max_y.max(cn.y + cn.height.max(20.0));
+                            }
+                            let (scale, ox, oy) = if cdoc.nodes.is_empty() || min_x == f64::MAX {
+                                (1.0, cx_box + 8.0, cy_box + 24.0)
+                            } else {
+                                let bw = (max_x - min_x).max(120.0);
+                                let bh = (max_y - min_y).max(80.0);
+                                let pad = 10.0;
+                                let s = ((cw - pad * 2.0) / bw).min((ch - 24.0 - pad * 2.0) / bh).clamp(0.08, 0.8);
+                                let ox = cx_box + (cw - bw * s) * 0.5 - min_x * s;
+                                let oy = cy_box + 22.0 + ((ch - 22.0) - bh * s) * 0.5 - min_y * s;
+                                (s, ox, oy)
+                            };
+                            rsx! {
+                                g {
+                                    rect {
+                                        x: "{cx_box}",
+                                        y: "{cy_box}",
+                                        width: "{cw}",
+                                        height: "{ch}",
+                                        rx: "6",
+                                        ry: "6",
+                                        fill: "{box_bg}",
+                                        stroke: "{node_stroke}",
+                                        stroke_width: "1",
+                                    }
+                                    text {
+                                        x: "{cx_box + 8.0}",
+                                        y: "{cy_box + 14.0}",
+                                        font_size: "9.5",
+                                        font_weight: "600",
+                                        font_family: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                                        fill: "{accent}",
+                                        "CANVAS · {ctitle} ({cdoc.nodes.len()})"
+                                    }
+                                    g { transform: "translate({ox:.2}, {oy:.2}) scale({scale:.4})",
+                                        for ce in &cdoc.edges {
+                                            if let Some((epath, _)) = mindvault_core::edge_svg_path(&cdoc, ce) {
+                                                path { d: "{epath}", fill: "none", stroke: "{node_stroke}", stroke_width: "2.0" }
+                                            }
+                                        }
+                                        for cn in &cdoc.nodes {
+                                            rect {
+                                                x: "{cn.x}",
+                                                y: "{cn.y}",
+                                                width: "{cn.width.max(12.0)}",
+                                                height: "{cn.height.max(12.0)}",
+                                                rx: "6",
+                                                fill: "{node_fill}",
+                                                stroke: "{node_stroke}",
+                                                stroke_width: "1.5",
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        NoteDrawItem::SchemaBox { x: sx, y: sy, w: sw, h: sh, schema } => {
+                            let box_bg = if dark { "rgba(9,9,11,0.72)" } else { "rgba(248,250,252,0.9)" };
+                            let tbl_bg = if dark { "#18181b" } else { "#ffffff" };
+                            let tbl_hdr = if dark { "#27272a" } else { "#f1f5f9" };
+                            let tbl_stroke = if dark { "#3f3f46" } else { "#cbd5e1" };
+                            let card_w = 240.0_f64;
+                            let hdr_h = 28.0_f64;
+                            let row_h = 20.0_f64;
+                            let mut min_x = f64::MAX;
+                            let mut min_y = f64::MAX;
+                            let mut max_x = f64::MIN;
+                            let mut max_y = f64::MIN;
+                            for t in &schema.tables {
+                                let th = hdr_h + (t.columns.len().max(1) as f64) * row_h + 4.0;
+                                min_x = min_x.min(t.x);
+                                min_y = min_y.min(t.y);
+                                max_x = max_x.max(t.x + card_w);
+                                max_y = max_y.max(t.y + th);
+                            }
+                            let (scale, ox, oy) = if schema.tables.is_empty() || min_x == f64::MAX {
+                                (1.0, sx + 8.0, sy + 24.0)
+                            } else {
+                                let bw = (max_x - min_x).max(120.0);
+                                let bh = (max_y - min_y).max(80.0);
+                                let pad = 10.0;
+                                let s = ((sw - pad * 2.0) / bw).min((sh - 24.0 - pad * 2.0) / bh).clamp(0.18, 0.85);
+                                let ox = sx + (sw - bw * s) * 0.5 - min_x * s;
+                                let oy = sy + 22.0 + ((sh - 22.0) - bh * s) * 0.5 - min_y * s;
+                                (s, ox, oy)
+                            };
+                            rsx! {
+                                g {
+                                    rect {
+                                        x: "{sx}",
+                                        y: "{sy}",
+                                        width: "{sw}",
+                                        height: "{sh}",
+                                        rx: "6",
+                                        ry: "6",
+                                        fill: "{box_bg}",
+                                        stroke: "{tbl_stroke}",
+                                        stroke_width: "1",
+                                    }
+                                    text {
+                                        x: "{sx + 8.0}",
+                                        y: "{sy + 14.0}",
+                                        font_size: "9.5",
+                                        font_weight: "600",
+                                        font_family: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                                        fill: "{accent}",
+                                        "ERD · {schema.name} ({schema.engine.label()})"
+                                    }
+                                    g { transform: "translate({ox:.2}, {oy:.2}) scale({scale:.4})",
+                                        for src_t in &schema.tables {
+                                            for (ci, col) in src_t.columns.iter().enumerate() {
+                                                if let Some(ref rt) = col.ref_table {
+                                                    if let Some(dst_t) = schema.tables.iter().find(|t| t.name.eq_ignore_ascii_case(rt)) {
+                                                        {
+                                                            let dc = col.ref_column.as_ref().and_then(|rc| dst_t.columns.iter().position(|c| c.name.eq_ignore_ascii_case(rc))).unwrap_or(0);
+                                                            let rsy = src_t.y + hdr_h + (ci as f64) * row_h + row_h * 0.5;
+                                                            let rey = dst_t.y + hdr_h + (dc as f64) * row_h + row_h * 0.5;
+                                                            let (rsx, rex) = if dst_t.x >= src_t.x { (src_t.x + card_w, dst_t.x) } else { (src_t.x, dst_t.x + card_w) };
+                                                            let c1x = (rsx + rex) * 0.5;
+                                                            let d = format!("M {rsx:.1} {rsy:.1} C {c1x:.1} {rsy:.1}, {c1x:.1} {rey:.1}, {rex:.1} {rey:.1}");
+                                                            rsx! {
+                                                                path { d: "{d}", fill: "none", stroke: "{src_t.color}", stroke_width: "2.2", opacity: "0.85" }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        for tbl in &schema.tables {
+                                            {
+                                                let th = hdr_h + (tbl.columns.len().max(1) as f64) * row_h + 4.0;
+                                                rsx! {
+                                                    g {
+                                                        rect { x: "{tbl.x}", y: "{tbl.y}", width: "{card_w}", height: "{th}", rx: "6", fill: "{tbl_bg}", stroke: "{tbl_stroke}", stroke_width: "1.2" }
+                                                        rect { x: "{tbl.x}", y: "{tbl.y}", width: "{card_w}", height: "{hdr_h}", rx: "6", fill: "{tbl_hdr}" }
+                                                        rect { x: "{tbl.x}", y: "{tbl.y}", width: "{card_w}", height: "3", fill: "{tbl.color}" }
+                                                        text { x: "{tbl.x + 10.0}", y: "{tbl.y + 18.0}", font_size: "11", font_weight: "600", font_family: "monospace", fill: "{text_col}", "{tbl.name}" }
+                                                        for (ci, col) in tbl.columns.iter().enumerate() {
+                                                            {
+                                                                let ry = tbl.y + hdr_h + (ci as f64) * row_h;
+                                                                rsx! {
+                                                                    g {
+                                                                        text { x: "{tbl.x + 10.0}", y: "{ry + 14.0}", font_size: "9.5", font_family: "monospace", fill: "{text_col}", "{col.name}" }
+                                                                        text { x: "{tbl.x + card_w - 8.0}", y: "{ry + 14.0}", text_anchor: "end", font_size: "8.5", font_family: "monospace", fill: "{muted_col}", "{col.display_type(schema.engine)}" }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                    }
+                    }
+                }
+                }
+
+                // Visual SVG Scrollbar when content exceeds card height
+                if max_scroll > 1.0 {
+                    {
+                        let track_x = x + w - 7.0;
+                        let track_y = y + header_h + 6.0;
+                        let track_h = (h - header_h - footer_h - 12.0).max(16.0);
+                        let thumb_h = ((visible_h / (visible_h + max_scroll)) * track_h).clamp(16.0, track_h);
+                        let thumb_y = track_y + (cur_scroll / max_scroll) * (track_h - thumb_h);
+                        rsx! {
+                            g {
+                                rect {
+                                    x: "{track_x}",
+                                    y: "{track_y}",
+                                    width: "3.5",
+                                    height: "{track_h}",
+                                    rx: "2",
+                                    fill: "{divider_col}",
+                                    opacity: "0.45",
+                                }
+                                rect {
+                                    x: "{track_x}",
+                                    y: "{thumb_y:.1}",
+                                    width: "3.5",
+                                    height: "{thumb_h:.1}",
+                                    rx: "2",
+                                    fill: "{accent}",
+                                    opacity: if is_selected { "0.9" } else { "0.55" },
+                                }
+                            }
+                        }
                     }
                 }
 

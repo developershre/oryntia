@@ -247,12 +247,12 @@ pub fn AssistantChat(#[props(default = false)] compact: bool) -> Element {
                 Separator {}
 
                 if let Some((title, desc)) = setup_msg {
-                    div { class: "shrink-0 px-2.5 pt-2",
+                    div { class: "shrink-0 px-3 pt-2.5",
                         Button {
                             variant: ButtonVariant::Soft,
                             size: ButtonSize::Xs,
                             title: "{desc}",
-                            class: "w-full justify-between gap-2 border border-primary/30 px-2.5",
+                            class: "w-full justify-between gap-2 border border-primary/30 px-3",
                             onclick: move |_| open_settings_window(&state, &window),
                             span { class: "inline-flex items-center gap-1.5 truncate",
                                 SettingsIcon { size: 13, class: "text-primary shrink-0" }
@@ -364,7 +364,7 @@ pub fn AssistantChat(#[props(default = false)] compact: bool) -> Element {
                         } else {
                             "min-height: 40px; max-height: 160px;"
                         },
-                        class: "flex-1 min-w-0 resize-none py-2 leading-relaxed",
+                        class: "flex-1 min-w-0 resize-none px-3.5 py-2.5 leading-relaxed",
                         value: draft.clone(),
                         on_value_change: move |val| state.assistant_draft.set(val),
                         onkeydown: move |e: KeyboardEvent| {

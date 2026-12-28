@@ -36,27 +36,39 @@ pub fn DocumentView() -> Element {
     let font_size = (state.editor_font_size)();
     let line_width = (state.editor_line_width)();
     let active_note = (state.active_note_path)();
+    let page_title = {
+        let (fm_raw, _, _) = split_frontmatter_and_body(&content);
+        let fm_title = parse_frontmatter_props(&fm_raw)
+            .into_iter()
+            .find_map(|p| {
+                if p.key.eq_ignore_ascii_case("title") {
+                    match p.value {
+                        YamlPropValue::Text(t) if !t.trim().is_empty() => Some(t),
+                        _ => None,
+                    }
+                } else {
+                    None
+                }
+            });
+        fm_title.unwrap_or_else(|| {
+            active_note
+                .as_ref()
+                .and_then(|p| p.file_stem())
+                .and_then(|s| s.to_str())
+                .unwrap_or("Untitled")
+                .to_string()
+        })
+    };
     let width_style = if line_width == 0 {
         "max-width: 100%;".to_string()
     } else {
         format!("max-width: {line_width}px;")
     };
 
-    let mut tracked_title_path = use_signal(|| Option::<std::path::PathBuf>::None);
-    let mut inline_title = use_signal(String::new);
     let mut editing_line = use_signal(|| Option::<usize>::None);
 
-    if tracked_title_path() != active_note {
-        tracked_title_path.set(active_note.clone());
-        let is_empty_note = active_note.is_some() && content.trim().is_empty();
-        editing_line.set(if is_empty_note { Some(0) } else { None });
-        let stem = active_note
-            .as_ref()
-            .and_then(|p| p.file_stem().or_else(|| p.file_name()))
-            .and_then(|s| s.to_str())
-            .unwrap_or("")
-            .to_string();
-        inline_title.set(stem);
+    if active_note.is_some() && content.trim().is_empty() && editing_line().is_none() {
+        editing_line.set(Some(0));
     }
 
     let blocks_memo = use_memo(move || {
@@ -89,35 +101,20 @@ pub fn DocumentView() -> Element {
                             width_style.clone()
                         },
                         class: "w-full mx-auto px-10 py-8 flex-1 flex flex-col min-h-0",
-                        if active_note.is_some() && mode == EditorMode::Source {
-                            input {
-                                r#type: "text",
-                                placeholder: "Untitled",
-                                class: "w-full mb-5 bg-transparent text-3xl font-bold tracking-tight text-foreground placeholder:text-muted-foreground/35 outline-none",
-                                value: "{inline_title}",
-                                oninput: move |e| {
-                                    let val = e.value();
-                                    inline_title.set(val.clone());
-                                    state.rename_active_document(val, false);
-                                    tracked_title_path.set((state.active_note_path)());
-                                },
-                                onkeydown: move |e: KeyboardEvent| {
-                                    if e.key() == Key::Enter {
-                                        state.rename_active_document(inline_title(), true);
-                                        tracked_title_path.set((state.active_note_path)());
-                                    }
-                                },
-                                onblur: move |_| {
-                                    state.rename_active_document(inline_title(), true);
-                                    tracked_title_path.set(None);
-                                },
+                        if !page_title.is_empty() {
+                            h1 { class: "text-3xl font-bold tracking-tight text-foreground mb-4 select-text",
+                                "{page_title}"
                             }
                         }
-                        if doc_kind == DocumentKind::Markdown && mode == EditorMode::Source {
+                        if doc_kind == DocumentKind::Markdown && (mode == EditorMode::Source || mode == EditorMode::Split) {
                             MarkdownEditor {
                                 content: content.clone(),
                                 doc_id: active_note.as_ref().map(|p| p.display().to_string()),
-                                mode: CmEditorMode::Source,
+                                mode: if mode == EditorMode::Split {
+                                    CmEditorMode::LivePreview
+                                } else {
+                                    CmEditorMode::Source
+                                },
                                 theme: if (state.dark_mode)() {
                                     "dark".to_string()
                                 } else {
@@ -125,6 +122,7 @@ pub fn DocumentView() -> Element {
                                 },
                                 config: CmEditorConfig {
                                     font_size: font_size as u16,
+                                    line_wrapping: (state.word_wrap)(),
                                     ..Default::default()
                                 },
                                 on_change: move |updated| {
@@ -222,30 +220,11 @@ pub fn DocumentView() -> Element {
                                     span { "PDF document converted to text preview (read-only)." }
                                     Badge { variant: BadgeVariant::Outline, class: "text-[10px]", "PDF" }
                                 }
-                            } else if active_note.is_some() {
-                                input {
-                                    r#type: "text",
-                                    placeholder: "Untitled",
-                                    class: "w-full mb-2 bg-transparent text-3xl font-bold tracking-tight text-foreground placeholder:text-muted-foreground/35 outline-none",
-                                    value: "{inline_title}",
-                                    oninput: move |e| {
-                                        let val = e.value();
-                                        inline_title.set(val.clone());
-                                        state.rename_active_document(val, false);
-                                        tracked_title_path.set((state.active_note_path)());
-                                    },
-                                    onkeydown: move |e: KeyboardEvent| {
-                                        if e.key() == Key::Enter || e.key() == Key::ArrowDown {
-                                            e.prevent_default();
-                                            state.rename_active_document(inline_title(), true);
-                                            tracked_title_path.set((state.active_note_path)());
-                                            editing_line.set(Some(0));
-                                        }
-                                    },
-                                    onblur: move |_| {
-                                        state.rename_active_document(inline_title(), true);
-                                        tracked_title_path.set(None);
-                                    },
+                            }
+
+                            if !page_title.is_empty() {
+                                h1 { class: "text-3xl font-bold tracking-tight text-foreground mb-4 select-text",
+                                    "{page_title}"
                                 }
                             }
 
@@ -2026,6 +2005,10 @@ fn NotePropertiesPanel(fm_raw: String, tags: Vec<String>, body: String) -> Eleme
         new_prop_key.set(String::new());
     };
 
+    if props.is_empty() && fm_raw.trim().is_empty() && !adding_prop() {
+        return rsx! {};
+    }
+
     rsx! {
         div { class: "pb-3 mb-3 border-b border-border/50 text-xs select-none",
             button {
@@ -2268,7 +2251,7 @@ fn NotePropertiesPanel(fm_raw: String, tags: Vec<String>, body: String) -> Eleme
                             }
 
                             if !suggestions.is_empty() {
-                                div { class: "absolute left-0 top-full mt-1 z-30 w-52 max-h-52 overflow-y-auto rounded-lg border border-border bg-popover p-1 shadow-lg",
+                                div { class: "absolute left-0 top-full mt-1 z-30 w-52 max-h-52 overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1 shadow-lg",
                                     for sug in suggestions {
                                         {
                                             let sug_owned = sug.to_string();
@@ -2970,6 +2953,11 @@ fn CanvasEmbedFrame(target: String) -> Element {
     let mut resizing = use_signal(|| false);
     let mut drag_start_y = use_signal(|| 0.0_f64);
     let mut drag_start_h = use_signal(move || initial_height);
+    let mut pan_x = use_signal(|| 0.0_f64);
+    let mut pan_y = use_signal(|| 0.0_f64);
+    let mut zoom = use_signal(|| 1.0_f64);
+    let mut panning = use_signal(|| false);
+    let mut pan_start = use_signal(|| (0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64));
 
     use_effect(use_reactive!(|initial_height| {
         frame_height.set(initial_height);
@@ -3142,66 +3130,134 @@ fn CanvasEmbedFrame(target: String) -> Element {
                     }
                 }
             }
-            div {
-                class: "relative w-full overflow-auto bg-background/60 p-2",
-                style: "height: {cur_height}px;",
-                if selected_nodes.is_empty() {
-                    div { class: "flex h-full items-center justify-center text-xs text-muted-foreground",
-                        "No items in this canvas frame."
-                    }
+            {
+                let cur_px = (pan_x)();
+                let cur_py = (pan_y)();
+                let cur_zoom = (zoom)();
+                let grid_bg = if dark {
+                    "radial-gradient(circle, rgba(255,255,255,0.09) 1px, transparent 1px)"
                 } else {
-                    svg {
-                        class: "block select-none rounded",
-                        style: "width: {svg_w}px; min-width: 100%; height: 100%;",
-                        view_box: "{view_box}",
-                        preserve_aspect_ratio: "xMidYMid meet",
-                        // Render nodes
-                        for node in selected_nodes {
-                            {render_canvas_embed_node(node, dark)}
-                        }
-                        // Render edges
-                        for edge in edges_to_render {
-                            if let Some((path_d, label_pt)) = edge_svg_path(&doc, edge) {
-                                {
-                                    let stroke_col = edge
-                                        .stroke_color
-                                        .clone()
-                                        .unwrap_or_else(|| if dark { "#8b949e".to_string() } else { "#64748b".to_string() });
-                                    let sw = edge.stroke_width.max(1.2);
-                                    let dash = if edge.dashed { "6 4" } else { "" };
-                                    let end_pt = edge_end_point(&doc, edge);
-                                    let show_end_dot = matches!(edge.arrow_kind, ArrowKind::End | ArrowKind::Both);
-                                    rsx! {
-                                        g {
-                                            path {
-                                                d: "{path_d}",
-                                                fill: "none",
-                                                stroke: "{stroke_col}",
-                                                stroke_width: "{sw}",
-                                                stroke_dasharray: "{dash}",
-                                                stroke_linecap: "round",
-                                            }
-                                            if show_end_dot {
-                                                circle {
-                                                    cx: "{end_pt.0}",
-                                                    cy: "{end_pt.1}",
-                                                    r: "3.5",
-                                                    fill: "{stroke_col}",
-                                                }
-                                            }
-                                            if !edge.label.trim().is_empty() {
-                                                text {
-                                                    x: "{label_pt.x}",
-                                                    y: "{label_pt.y - 6.0}",
-                                                    text_anchor: "middle",
-                                                    font_size: "11",
-                                                    fill: "{stroke_col}",
-                                                    "{edge.label}"
+                    "radial-gradient(circle, rgba(15,23,42,0.11) 1px, transparent 1px)"
+                };
+                let grid_step = (20.0 * cur_zoom).max(8.0);
+                rsx! {
+                    div {
+                        class: "relative w-full overflow-hidden overscroll-contain select-none cursor-grab active:cursor-grabbing",
+                        style: "height: {cur_height}px; background-image: {grid_bg}; background-size: {grid_step}px {grid_step}px; background-position: {cur_px}px {cur_py}px;",
+                        onmousedown: move |e| {
+                            e.stop_propagation();
+                            let c = e.client_coordinates();
+                            panning.set(true);
+                            pan_start.set((c.x, c.y, (pan_x)(), (pan_y)()));
+                        },
+                        onmousemove: move |e| {
+                            if (panning)() {
+                                let c = e.client_coordinates();
+                                let (mx0, my0, px0, py0) = (pan_start)();
+                                pan_x.set(px0 + (c.x - mx0));
+                                pan_y.set(py0 + (c.y - my0));
+                            }
+                        },
+                        onmouseup: move |_| panning.set(false),
+                        onmouseleave: move |_| panning.set(false),
+                        onwheel: move |e| {
+                            e.prevent_default();
+                            e.stop_propagation();
+                            let delta = e.delta().strip_units().y;
+                            let factor = if delta < 0.0 { 1.08 } else { 0.92 };
+                            zoom.set((cur_zoom * factor).clamp(0.35, 2.5));
+                        },
+                        if selected_nodes.is_empty() {
+                            div { class: "flex h-full items-center justify-center text-xs text-muted-foreground",
+                                "No items in this canvas frame."
+                            }
+                        } else {
+                            div {
+                                class: "w-full h-full origin-center pointer-events-none p-2",
+                                style: "transform: translate({cur_px}px, {cur_py}px) scale({cur_zoom});",
+                                svg {
+                                    class: "block select-none rounded",
+                                    style: "width: {svg_w}px; min-width: 100%; height: 100%;",
+                                    view_box: "{view_box}",
+                                    preserve_aspect_ratio: "xMidYMid meet",
+                                    // Render nodes
+                                    for node in selected_nodes {
+                                        {render_canvas_embed_node(node, dark)}
+                                    }
+                                    // Render edges
+                                    for edge in edges_to_render {
+                                        if let Some((path_d, label_pt)) = edge_svg_path(&doc, edge) {
+                                            {
+                                                let stroke_col = edge
+                                                    .stroke_color
+                                                    .clone()
+                                                    .unwrap_or_else(|| if dark { "#8b949e".to_string() } else { "#64748b".to_string() });
+                                                let sw = edge.stroke_width.max(1.2);
+                                                let dash = if edge.dashed { "6 4" } else { "" };
+                                                let end_pt = edge_end_point(&doc, edge);
+                                                let show_end_dot = matches!(edge.arrow_kind, ArrowKind::End | ArrowKind::Both);
+                                                rsx! {
+                                                    g {
+                                                        path {
+                                                            d: "{path_d}",
+                                                            fill: "none",
+                                                            stroke: "{stroke_col}",
+                                                            stroke_width: "{sw}",
+                                                            stroke_dasharray: "{dash}",
+                                                            stroke_linecap: "round",
+                                                        }
+                                                        if show_end_dot {
+                                                            circle {
+                                                                cx: "{end_pt.0}",
+                                                                cy: "{end_pt.1}",
+                                                                r: "3.5",
+                                                                fill: "{stroke_col}",
+                                                            }
+                                                        }
+                                                        if !edge.label.trim().is_empty() {
+                                                            text {
+                                                                x: "{label_pt.x}",
+                                                                y: "{label_pt.y - 6.0}",
+                                                                text_anchor: "middle",
+                                                                font_size: "11",
+                                                                fill: "{stroke_col}",
+                                                                "{edge.label}"
+                                                            }
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
                                     }
                                 }
+                            }
+                        }
+                        // Bottom-Left Infinite Canvas Zoom Pill
+                        div {
+                            class: "absolute bottom-2 left-2 z-10 flex items-center gap-1 rounded-md border border-border bg-card/90 backdrop-blur px-1.5 py-0.5 text-[10px] shadow-sm",
+                            onmousedown: move |e| e.stop_propagation(),
+                            button {
+                                r#type: "button",
+                                class: "px-1 rounded hover:bg-accent cursor-pointer",
+                                onclick: move |_| zoom.set((cur_zoom - 0.15).max(0.35)),
+                                "−"
+                            }
+                            span { class: "px-1 font-mono text-muted-foreground", "{(cur_zoom * 100.0).round() as i32}%" }
+                            button {
+                                r#type: "button",
+                                class: "px-1 rounded hover:bg-accent cursor-pointer",
+                                onclick: move |_| zoom.set((cur_zoom + 0.15).min(2.5)),
+                                "+"
+                            }
+                            button {
+                                r#type: "button",
+                                class: "px-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer",
+                                onclick: move |_| {
+                                    pan_x.set(0.0);
+                                    pan_y.set(0.0);
+                                    zoom.set(1.0);
+                                },
+                                "Fit"
                             }
                         }
                     }
@@ -3244,8 +3300,14 @@ fn render_canvas_embed_node(node: &CanvasNode, dark: bool) -> Element {
     let border = node.effective_border(dark);
     let text_col = node.effective_text_color(dark);
     let sw = node.border_width.max(1.0);
+    let dash_attr = node.stroke_dash.as_deref().unwrap_or("");
+    let rot_attr = if node.rotation.abs() > 0.01 {
+        format!("rotate({} {} {})", node.rotation, x + w * 0.5, y + h * 0.5)
+    } else {
+        String::new()
+    };
 
-    match &node.kind {
+    let inner = match &node.kind {
         CanvasNodeKind::Frame { title } | CanvasNodeKind::Section { title } => {
             let is_frame = matches!(node.kind, CanvasNodeKind::Frame { .. });
             let trimmed = title.trim();
@@ -3329,6 +3391,43 @@ fn render_canvas_embed_node(node: &CanvasNode, dark: bool) -> Element {
                                 }
                             }
                         }
+                        VectorShape::Triangle => {
+                            let pts = format!(
+                                "{},{} {},{} {},{}",
+                                x + w * 0.5, y,
+                                x + w, y + h,
+                                x, y + h
+                            );
+                            rsx! {
+                                polygon {
+                                    points: "{pts}",
+                                    fill: "{fill}",
+                                    stroke: "{border}",
+                                    stroke_width: "{sw}",
+                                }
+                            }
+                        }
+                        VectorShape::Star => {
+                            let cx = x + w * 0.5;
+                            let cy = y + h * 0.5;
+                            let rx = w * 0.5;
+                            let ry = h * 0.5;
+                            let mut pts_vec = Vec::with_capacity(10);
+                            for i in 0..10 {
+                                let angle = -std::f64::consts::FRAC_PI_2 + (i as f64) * std::f64::consts::PI / 5.0;
+                                let r_scale = if i % 2 == 0 { 1.0 } else { 0.42 };
+                                pts_vec.push(format!("{:.1},{:.1}", cx + rx * r_scale * angle.cos(), cy + ry * r_scale * angle.sin()));
+                            }
+                            let pts = pts_vec.join(" ");
+                            rsx! {
+                                polygon {
+                                    points: "{pts}",
+                                    fill: "{fill}",
+                                    stroke: "{border}",
+                                    stroke_width: "{sw}",
+                                }
+                            }
+                        }
                         VectorShape::Rectangle | VectorShape::RoundedRect | VectorShape::Pill => {
                             let rx = match shape {
                                 VectorShape::Rectangle => 2.0,
@@ -3377,6 +3476,7 @@ fn render_canvas_embed_node(node: &CanvasNode, dark: bool) -> Element {
                     fill: "{fill_attr}",
                     stroke: "{border}",
                     stroke_width: "{sw.max(2.0)}",
+                    stroke_dasharray: "{dash_attr}",
                     stroke_linecap: "round",
                     stroke_linejoin: "round",
                 }
@@ -3598,6 +3698,13 @@ fn render_canvas_embed_node(node: &CanvasNode, dark: bool) -> Element {
                 }
             }
         }
+    };
+    if rot_attr.is_empty() {
+        inner
+    } else {
+        rsx! {
+            g { transform: "{rot_attr}", {inner} }
+        }
     }
 }
 
@@ -3610,6 +3717,11 @@ fn SchemaEmbedCard(target: String) -> Element {
     let mut resizing = use_signal(|| false);
     let mut drag_start_y = use_signal(|| 0.0_f64);
     let mut drag_start_h = use_signal(move || initial_height);
+    let mut pan_x = use_signal(|| 0.0_f64);
+    let mut pan_y = use_signal(|| 0.0_f64);
+    let mut zoom = use_signal(|| 1.0_f64);
+    let mut panning = use_signal(|| false);
+    let mut pan_start = use_signal(|| (0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64));
 
     use_effect(use_reactive!(|initial_height| {
         frame_height.set(initial_height);
@@ -3799,146 +3911,186 @@ fn SchemaEmbedCard(target: String) -> Element {
                 }
             }
 
-            // Full ERD Canvas SVG Viewport
-            div {
-                style: "height: {cur_h}px; background-color: {canvas_bg};",
-                class: "w-full overflow-hidden",
-                if schema.tables.is_empty() {
-                    div { class: "h-full flex items-center justify-center text-xs text-muted-foreground",
-                        "Empty database schema"
-                    }
+            // Full Infinite ERD Canvas SVG Viewport
+            {
+                let cur_px = (pan_x)();
+                let cur_py = (pan_y)();
+                let cur_zoom = (zoom)();
+                let grid_bg = if dark {
+                    "radial-gradient(circle, rgba(255,255,255,0.09) 1px, transparent 1px)"
                 } else {
-                    svg {
-                        class: "w-full h-full",
-                        view_box: "{vx} {vy} {vw} {vh}",
-                        preserve_aspect_ratio: "xMidYMid meet",
-
-                        // Relationship connectors
-                        for rel in rels {
-                            {
-                                let cx = rel.sx + rel.src_dir * 8.0;
-                                let tx = rel.ex + rel.dst_dir * 7.0;
-                                rsx! {
-                                    g { opacity: "0.85",
-                                        path {
-                                            d: "{rel.d}",
-                                            fill: "none",
-                                            stroke: "{rel.color}",
-                                            stroke_width: "2",
-                                        }
-                                        line { x1: "{rel.sx}", y1: "{rel.sy}", x2: "{cx}", y2: "{rel.sy - 4.5}", stroke: "{rel.color}", stroke_width: "2" }
-                                        line { x1: "{rel.sx}", y1: "{rel.sy}", x2: "{cx}", y2: "{rel.sy + 4.5}", stroke: "{rel.color}", stroke_width: "2" }
-                                        line { x1: "{tx}", y1: "{rel.ey - 4.5}", x2: "{tx}", y2: "{rel.ey + 4.5}", stroke: "{rel.color}", stroke_width: "2" }
-                                        circle { cx: "{rel.ex}", cy: "{rel.ey}", r: "3.5", fill: "{rel.color}" }
-                                    }
-                                }
+                    "radial-gradient(circle, rgba(15,23,42,0.11) 1px, transparent 1px)"
+                };
+                let grid_step = (20.0 * cur_zoom).max(8.0);
+                rsx! {
+                    div {
+                        style: "height: {cur_h}px; background-color: {canvas_bg}; background-image: {grid_bg}; background-size: {grid_step}px {grid_step}px; background-position: {cur_px}px {cur_py}px;",
+                        class: "relative w-full overflow-hidden overscroll-contain select-none cursor-grab active:cursor-grabbing",
+                        onmousedown: move |e| {
+                            e.stop_propagation();
+                            let c = e.client_coordinates();
+                            panning.set(true);
+                            pan_start.set((c.x, c.y, (pan_x)(), (pan_y)()));
+                        },
+                        onmousemove: move |e| {
+                            if (panning)() {
+                                let c = e.client_coordinates();
+                                let (mx0, my0, px0, py0) = (pan_start)();
+                                pan_x.set(px0 + (c.x - mx0));
+                                pan_y.set(py0 + (c.y - my0));
                             }
-                        }
+                        },
+                        onmouseup: move |_| panning.set(false),
+                        onmouseleave: move |_| panning.set(false),
+                        onwheel: move |e| {
+                            e.prevent_default();
+                            e.stop_propagation();
+                            let delta = e.delta().strip_units().y;
+                            let factor = if delta < 0.0 { 1.08 } else { 0.92 };
+                            zoom.set((cur_zoom * factor).clamp(0.35, 2.5));
+                        },
+                        if schema.tables.is_empty() {
+                            div { class: "h-full flex items-center justify-center text-xs text-muted-foreground",
+                                "Empty database schema"
+                            }
+                        } else {
+                            div {
+                                class: "w-full h-full origin-center pointer-events-none",
+                                style: "transform: translate({cur_px}px, {cur_py}px) scale({cur_zoom});",
+                                svg {
+                                    class: "w-full h-full",
+                                    view_box: "{vx} {vy} {vw} {vh}",
+                                    preserve_aspect_ratio: "xMidYMid meet",
 
-                        // Table / Model cards
-                        for tbl in &schema.tables {
-                            {
-                                let th = HDR_H + (tbl.columns.len().max(1) as f64) * ROW_H + 4.0;
-                                let tx = tbl.x;
-                                let ty = tbl.y;
-                                rsx! {
-                                    g {
-                                        rect {
-                                            x: "{tx}",
-                                            y: "{ty}",
-                                            width: "{CARD_W}",
-                                            height: "{th}",
-                                            rx: "8",
-                                            ry: "8",
-                                            fill: "{card_bg}",
-                                            stroke: "{card_stroke}",
-                                            stroke_width: "1.2",
+                                    // Relationship connectors
+                                    for rel in rels {
+                                        {
+                                            let cx = rel.sx + rel.src_dir * 8.0;
+                                            let tx = rel.ex + rel.dst_dir * 7.0;
+                                            rsx! {
+                                                g { opacity: "0.85",
+                                                    path {
+                                                        d: "{rel.d}",
+                                                        fill: "none",
+                                                        stroke: "{rel.color}",
+                                                        stroke_width: "2",
+                                                    }
+                                                    line { x1: "{rel.sx}", y1: "{rel.sy}", x2: "{cx}", y2: "{rel.sy - 4.5}", stroke: "{rel.color}", stroke_width: "2" }
+                                                    line { x1: "{rel.sx}", y1: "{rel.sy}", x2: "{cx}", y2: "{rel.sy + 4.5}", stroke: "{rel.color}", stroke_width: "2" }
+                                                    line { x1: "{tx}", y1: "{rel.ey - 4.5}", x2: "{tx}", y2: "{rel.ey + 4.5}", stroke: "{rel.color}", stroke_width: "2" }
+                                                    circle { cx: "{rel.ex}", cy: "{rel.ey}", r: "3.5", fill: "{rel.color}" }
+                                                }
+                                            }
                                         }
-                                        rect {
-                                            x: "{tx}",
-                                            y: "{ty}",
-                                            width: "{CARD_W}",
-                                            height: "{HDR_H}",
-                                            rx: "8",
-                                            ry: "8",
-                                            fill: "{hdr_bg}",
-                                        }
-                                        rect {
-                                            x: "{tx}",
-                                            y: "{ty}",
-                                            width: "{CARD_W}",
-                                            height: "3.5",
-                                            rx: "2",
-                                            fill: "{tbl.color}",
-                                        }
-                                        text {
-                                            x: "{tx + 12.0}",
-                                            y: "{ty + 22.0}",
-                                            font_size: "12",
-                                            font_weight: "600",
-                                            font_family: "monospace",
-                                            fill: "{text_col}",
-                                            "{tbl.name}"
-                                        }
-                                        text {
-                                            x: "{tx + CARD_W - 12.0}",
-                                            y: "{ty + 22.0}",
-                                            text_anchor: "end",
-                                            font_size: "10",
-                                            font_family: "monospace",
-                                            fill: "{muted_col}",
-                                            "{tbl.columns.len()}"
-                                        }
-                                        for (ci, col) in tbl.columns.iter().enumerate() {
-                                            {
-                                                let ry = ty + HDR_H + (ci as f64) * ROW_H;
-                                                let badge = if col.primary_key {
-                                                    Some(("PK", "#f59e0b"))
-                                                } else if col.ref_table.is_some() {
-                                                    Some(("FK", "#38bdf8"))
-                                                } else if col.unique {
-                                                    Some(("UQ", "#34d399"))
-                                                } else {
-                                                    None
-                                                };
-                                                let ty_str = col.display_type(schema.engine);
-                                                rsx! {
-                                                    g {
-                                                        line {
-                                                            x1: "{tx}",
-                                                            y1: "{ry}",
-                                                            x2: "{tx + CARD_W}",
-                                                            y2: "{ry}",
-                                                            stroke: "{card_stroke}",
-                                                            stroke_width: "0.6",
-                                                        }
-                                                        if let Some((b_txt, b_col)) = badge {
-                                                            text {
-                                                                x: "{tx + 10.0}",
-                                                                y: "{ry + 17.0}",
-                                                                font_size: "9",
-                                                                font_weight: "700",
-                                                                font_family: "monospace",
-                                                                fill: "{b_col}",
-                                                                "{b_txt}"
+                                    }
+
+                                    // Table / Model cards
+                                    for tbl in &schema.tables {
+                                        {
+                                            let th = HDR_H + (tbl.columns.len().max(1) as f64) * ROW_H + 4.0;
+                                            let tx = tbl.x;
+                                            let ty = tbl.y;
+                                            rsx! {
+                                                g {
+                                                    rect {
+                                                        x: "{tx}",
+                                                        y: "{ty}",
+                                                        width: "{CARD_W}",
+                                                        height: "{th}",
+                                                        rx: "8",
+                                                        ry: "8",
+                                                        fill: "{card_bg}",
+                                                        stroke: "{card_stroke}",
+                                                        stroke_width: "1.2",
+                                                    }
+                                                    rect {
+                                                        x: "{tx}",
+                                                        y: "{ty}",
+                                                        width: "{CARD_W}",
+                                                        height: "{HDR_H}",
+                                                        rx: "8",
+                                                        ry: "8",
+                                                        fill: "{hdr_bg}",
+                                                    }
+                                                    rect {
+                                                        x: "{tx}",
+                                                        y: "{ty}",
+                                                        width: "{CARD_W}",
+                                                        height: "3.5",
+                                                        rx: "2",
+                                                        fill: "{tbl.color}",
+                                                    }
+                                                    text {
+                                                        x: "{tx + 12.0}",
+                                                        y: "{ty + 22.0}",
+                                                        font_size: "12",
+                                                        font_weight: "600",
+                                                        font_family: "monospace",
+                                                        fill: "{text_col}",
+                                                        "{tbl.name}"
+                                                    }
+                                                    text {
+                                                        x: "{tx + CARD_W - 12.0}",
+                                                        y: "{ty + 22.0}",
+                                                        text_anchor: "end",
+                                                        font_size: "10",
+                                                        font_family: "monospace",
+                                                        fill: "{muted_col}",
+                                                        "{tbl.columns.len()}"
+                                                    }
+                                                    for (ci, col) in tbl.columns.iter().enumerate() {
+                                                        {
+                                                            let ry = ty + HDR_H + (ci as f64) * ROW_H;
+                                                            let badge = if col.primary_key {
+                                                                Some(("PK", "#f59e0b"))
+                                                            } else if col.ref_table.is_some() {
+                                                                Some(("FK", "#38bdf8"))
+                                                            } else if col.unique {
+                                                                Some(("UQ", "#34d399"))
+                                                            } else {
+                                                                None
+                                                            };
+                                                            let ty_str = col.display_type(schema.engine);
+                                                            rsx! {
+                                                                g {
+                                                                    line {
+                                                                        x1: "{tx}",
+                                                                        y1: "{ry}",
+                                                                        x2: "{tx + CARD_W}",
+                                                                        y2: "{ry}",
+                                                                        stroke: "{card_stroke}",
+                                                                        stroke_width: "0.6",
+                                                                    }
+                                                                    if let Some((b_txt, b_col)) = badge {
+                                                                        text {
+                                                                            x: "{tx + 10.0}",
+                                                                            y: "{ry + 17.0}",
+                                                                            font_size: "9",
+                                                                            font_weight: "700",
+                                                                            font_family: "monospace",
+                                                                            fill: "{b_col}",
+                                                                            "{b_txt}"
+                                                                        }
+                                                                    }
+                                                                    text {
+                                                                        x: "{tx + 30.0}",
+                                                                        y: "{ry + 17.0}",
+                                                                        font_size: "11",
+                                                                        font_family: "monospace",
+                                                                        fill: "{text_col}",
+                                                                        "{col.name}"
+                                                                    }
+                                                                    text {
+                                                                        x: "{tx + CARD_W - 10.0}",
+                                                                        y: "{ry + 17.0}",
+                                                                        text_anchor: "end",
+                                                                        font_size: "10",
+                                                                        font_family: "monospace",
+                                                                        fill: "{muted_col}",
+                                                                        "{ty_str}"
+                                                                    }
+                                                                }
                                                             }
-                                                        }
-                                                        text {
-                                                            x: "{tx + 30.0}",
-                                                            y: "{ry + 17.0}",
-                                                            font_size: "11",
-                                                            font_family: "monospace",
-                                                            fill: "{text_col}",
-                                                            "{col.name}"
-                                                        }
-                                                        text {
-                                                            x: "{tx + CARD_W - 10.0}",
-                                                            y: "{ry + 17.0}",
-                                                            text_anchor: "end",
-                                                            font_size: "10",
-                                                            font_family: "monospace",
-                                                            fill: "{muted_col}",
-                                                            "{ty_str}"
                                                         }
                                                     }
                                                 }
@@ -3946,6 +4098,34 @@ fn SchemaEmbedCard(target: String) -> Element {
                                         }
                                     }
                                 }
+                            }
+                        }
+                        // Bottom-Left Infinite Canvas Zoom Pill
+                        div {
+                            class: "absolute bottom-2 left-2 z-10 flex items-center gap-1 rounded-md border border-border bg-card/90 backdrop-blur px-1.5 py-0.5 text-[10px] shadow-sm",
+                            onmousedown: move |e| e.stop_propagation(),
+                            button {
+                                r#type: "button",
+                                class: "px-1 rounded hover:bg-accent cursor-pointer",
+                                onclick: move |_| zoom.set((cur_zoom - 0.15).max(0.35)),
+                                "−"
+                            }
+                            span { class: "px-1 font-mono text-muted-foreground", "{(cur_zoom * 100.0).round() as i32}%" }
+                            button {
+                                r#type: "button",
+                                class: "px-1 rounded hover:bg-accent cursor-pointer",
+                                onclick: move |_| zoom.set((cur_zoom + 0.15).min(2.5)),
+                                "+"
+                            }
+                            button {
+                                r#type: "button",
+                                class: "px-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer",
+                                onclick: move |_| {
+                                    pan_x.set(0.0);
+                                    pan_y.set(0.0);
+                                    zoom.set(1.0);
+                                },
+                                "Fit"
                             }
                         }
                     }
@@ -4030,7 +4210,7 @@ fn NoteEmbedCard(target: String) -> Element {
                     "Open Note"
                 }
             }
-            div { class: "max-h-80 overflow-y-auto px-4 py-3 space-y-2 text-sm",
+            div { class: "max-h-80 overflow-y-auto overscroll-contain px-4 py-3 space-y-2 text-sm",
                 if blocks.is_empty() {
                     span { class: "text-xs text-muted-foreground", "Empty note." }
                 } else {

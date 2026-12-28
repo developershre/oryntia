@@ -950,7 +950,7 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                     class: "fixed inset-0 z-50 bg-black/45 flex items-start justify-center pt-24 p-4",
                     onclick: move |_| state.go_to_line_open.set(false),
                     div {
-                        class: "w-full max-w-xs rounded-lg border border-border bg-popover p-3 shadow-2xl space-y-2 text-xs",
+                        class: "w-full max-w-xs rounded-lg border border-border bg-popover p-4 shadow-2xl space-y-3 text-xs",
                         onclick: move |e| e.stop_propagation(),
                         div { class: "font-medium text-foreground",
                             "Go to Line ({kb.get(ShortcutAction::GoToLine)})"
@@ -959,7 +959,7 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                             r#type: "text",
                             placeholder: "Enter line number...",
                             autofocus: true,
-                            class: "w-full h-8 rounded border border-border bg-background px-2.5 text-xs text-foreground focus:outline-none focus:border-primary",
+                            class: "w-full h-9 rounded-md border border-border bg-background px-3.5 py-2 text-xs text-foreground focus:outline-none focus:border-primary",
                             value: "{goto_line_input}",
                             onmounted: move |evt: MountedEvent| {
                                 spawn(async move {
@@ -1009,7 +1009,7 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                                             let _ = evt.set_focus(true).await;
                                         });
                                     },
-                                    class: "flex-1 min-w-0 h-8 bg-muted/30",
+                                    class: "flex-1 min-w-0 h-9 px-3.5 bg-muted/30",
                                     value: cmd_query(),
                                     on_value_change: move |val| {
                                         cmd_query.set(val);

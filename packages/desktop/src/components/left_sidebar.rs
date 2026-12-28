@@ -194,12 +194,12 @@ pub fn LeftSidebar() -> Element {
                     let hits = state.search_vault(&query);
 
                     rsx! {
-                        div { class: "flex-1 flex flex-col min-h-0 p-2.5 gap-2",
+                        div { class: "flex-1 flex flex-col min-h-0 p-3 gap-2.5",
                             div { class: "relative flex items-center",
                                 Input {
                                     value: query.clone(),
                                     placeholder: "Search...",
-                                    class: "h-8 text-sm bg-background rounded-lg pr-7",
+                                    class: "h-9 text-sm bg-background rounded-lg px-3.5 pr-8",
                                     on_value_change: move |val| state.search_query.set(val),
                                 }
                                 if !query.is_empty() {
@@ -559,6 +559,7 @@ fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
             let folder_note_ctx = relative_path.clone();
             let folder_sub_ctx = relative_path.clone();
             let folder_canvas_ctx = relative_path.clone();
+            let folder_db_ctx = relative_path.clone();
             let folder_toggle_ctx = relative_path.clone();
             let folder_explore_ctx = relative_path.clone();
             let folder_del = relative_path.clone();
@@ -584,7 +585,7 @@ fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
                                         let _ = evt.set_focus(true).await;
                                     });
                                 },
-                                class: "h-7 px-2 py-1 text-sm ring-1 ring-primary",
+                                class: "h-8 px-3 py-1.5 text-sm ring-1 ring-primary",
                                 value: rename_draft(),
                                 on_value_change: move |val| rename_draft.set(val),
                                 onkeydown: move |e: KeyboardEvent| {
@@ -703,6 +704,15 @@ fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
                                     GridIcon { size: 15, class: "text-muted-foreground shrink-0" }
                                     span { "New canvas" }
                                 }
+                                ContextMenuItem {
+                                    class: "flex items-center gap-2.5 px-2.5 py-1.5 rounded-md cursor-pointer",
+                                    onclick: move |_| {
+                                        state.collapsed_folders.write().remove(&folder_db_ctx);
+                                        state.create_untitled_db_schema_in(Some(folder_db_ctx.clone()));
+                                    },
+                                    GridIcon { size: 15, class: "text-muted-foreground shrink-0" }
+                                    span { "New database schema" }
+                                }
                                 ContextMenuSeparator {}
                                 ContextMenuItem {
                                     class: "flex items-center gap-2.5 px-2.5 py-1.5 rounded-md cursor-pointer",
@@ -793,7 +803,7 @@ fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
                                     let _ = evt.set_focus(true).await;
                                 });
                             },
-                            class: "h-7 px-2 py-1 text-sm ring-1 ring-primary",
+                            class: "h-8 px-3 py-1.5 text-sm ring-1 ring-primary",
                             value: rename_draft(),
                             on_value_change: move |val| rename_draft.set(val),
                             onkeydown: move |e: KeyboardEvent| {

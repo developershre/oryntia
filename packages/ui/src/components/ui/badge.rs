@@ -69,15 +69,15 @@ impl BadgeSize {
     /// The size's padding and text classes.
     pub const fn class(self) -> &'static str {
         match self {
-            Self::Xs => "px-1.5 py-0 text-[10px]",
-            Self::Sm => "px-1.5 py-0.5 text-xs",
-            Self::Md => "px-2 py-0.5 text-xs",
-            Self::Lg => "px-2.5 py-1 text-sm",
+            Self::Xs => "px-2 py-0.5 text-[10px]",
+            Self::Sm => "px-2 py-0.5 text-xs",
+            Self::Md => "px-2.5 py-0.5 text-xs",
+            Self::Lg => "px-3 py-1 text-sm",
         }
     }
 }
 
-const BADGE_BASE_CLASS: &str = "inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-semibold transition-colors";
+const BADGE_BASE_CLASS: &str = "inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-semibold transition-colors";
 const BADGE_CORE_CLASS: &str = "inline-flex items-center border font-semibold transition-colors";
 
 const fn badge_tone_class(variant: BadgeVariant, style: BadgeStyle) -> &'static str {

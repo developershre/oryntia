@@ -32,6 +32,8 @@ pub fn DesktopTitlebar() -> Element {
     let page = (state.active_page)();
     let tabs = (state.open_tabs)();
     let active_idx = (state.active_tab_index)();
+    let mut editing_tab_idx = use_signal(|| Option::<usize>::None);
+    let mut tab_rename_draft = use_signal(String::new);
     let kb = (state.keybindings)();
 
     rsx! {
@@ -228,7 +230,10 @@ pub fn DesktopTitlebar() -> Element {
                             let is_active = idx == active_idx && matches!(page, ActivePage::Workspace | ActivePage::Canvas | ActivePage::Assistant | ActivePage::DbBuilder);
                             let is_assistant_tab = matches!(tab, crate::state::TabItem::Assistant);
                             let is_db_tab = matches!(tab, crate::state::TabItem::DbBuilder);
+                            let is_doc_tab = matches!(tab, crate::state::TabItem::Document { .. });
+                            let is_renaming_tab = editing_tab_idx() == Some(idx);
                             let label = tab.label().to_string();
+                            let label_dbl = label.clone();
                             rsx! {
                                 div {
                                     key: "{idx}-{label}",
@@ -238,6 +243,14 @@ pub fn DesktopTitlebar() -> Element {
                                         "group h-[calc(100%-2px)] min-w-44 max-w-64 shrink-0 px-4 rounded-t-xl hover:bg-background/50 flex items-center justify-between gap-2.5 text-[13px] text-muted-foreground cursor-pointer transition-colors"
                                     },
                                     onclick: move |_| state.select_tab(idx),
+                                    ondoubleclick: move |e: MouseEvent| {
+                                        if is_doc_tab {
+                                            e.stop_propagation();
+                                            state.select_tab(idx);
+                                            tab_rename_draft.set(label_dbl.clone());
+                                            editing_tab_idx.set(Some(idx));
+                                        }
+                                    },
                                     if is_active {
                                         svg {
                                             class: "pointer-events-none",
@@ -270,13 +283,50 @@ pub fn DesktopTitlebar() -> Element {
                                             }
                                         }
                                     }
-                                    span { class: "flex items-center gap-1.5 truncate",
+                                    span { class: "flex items-center gap-1.5 truncate min-w-0 flex-1",
                                         if is_assistant_tab {
                                             SparklesIcon { size: 13, class: "text-primary shrink-0" }
                                         } else if is_db_tab {
                                             CodeIcon { size: 13, class: "text-primary shrink-0" }
                                         }
-                                        span { class: "truncate", "{label}" }
+                                        if is_renaming_tab {
+                                            input {
+                                                r#type: "text",
+                                                value: "{tab_rename_draft}",
+                                                class: "w-full h-6 border-0 bg-transparent p-0 text-[13px] text-foreground focus:outline-none",
+                                                onmounted: move |evt: MountedEvent| {
+                                                    spawn(async move {
+                                                        let _ = evt.set_focus(true).await;
+                                                    });
+                                                },
+                                                onclick: move |e: MouseEvent| e.stop_propagation(),
+                                                oninput: move |e| tab_rename_draft.set(e.value()),
+                                                onkeydown: move |e: KeyboardEvent| {
+                                                    if e.key() == Key::Enter {
+                                                        state.rename_active_document(tab_rename_draft(), true);
+                                                        editing_tab_idx.set(None);
+                                                    } else if e.key() == Key::Escape {
+                                                        editing_tab_idx.set(None);
+                                                    }
+                                                },
+                                                onblur: move |_| {
+                                                    state.rename_active_document(tab_rename_draft(), true);
+                                                    editing_tab_idx.set(None);
+                                                },
+                                            }
+                                        } else {
+                                            span {
+                                                title: if is_doc_tab { "Double-click to rename file" } else { "" },
+                                                class: "truncate",
+                                                "{label}"
+                                            }
+                                            if is_active && is_doc_tab && (state.is_dirty)() {
+                                                span {
+                                                    title: "Unsaved changes",
+                                                    class: "h-1.5 w-1.5 rounded-full bg-amber-400 shrink-0",
+                                                }
+                                            }
+                                        }
                                     }
                                     button {
                                         r#type: "button",

@@ -12,16 +12,22 @@ use ui::components::ui::popover::{
     Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger,
 };
 use ui::components::ui::badge::{Badge, BadgeVariant};
-use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};
+use ui::components::ui::button::{button_class, Button, ButtonSize, ButtonVariant};
+use ui::components::ui::card::Card;
+use ui::components::ui::density::use_density;
 use ui::components::ui::dropdown::{
-    Dropdown, DropdownCheckboxItem, DropdownContent, DropdownItem, DropdownSeparator,
-    DropdownShortcut, DropdownTrigger,
+    Dropdown, DropdownCheckboxItem, DropdownContent, DropdownGroup, DropdownItem, DropdownLabel,
+    DropdownSeparator, DropdownShortcut, DropdownTrigger,
 };
 use ui::components::ui::input::{Input, InputSize, InputVariant};
+use ui::components::ui::scroll_area::{
+    ScrollArea, ScrollAreaContent, ScrollAreaOrientation, ScrollAreaViewport,
+};
 use ui::components::ui::separator::{Separator, SeparatorOrientation};
 use ui::components::ui::tabs::{Tabs, TabsContent, TabsList, TabsTrigger};
 use ui::components::ui::textarea::{Textarea, TextareaVariant};
 use ui::components::ui::toggle::{Toggle, ToggleSize, ToggleVariant};
+use ui::components::ui::tooltip::{Tooltip, TooltipContent, TooltipTrigger};
 use ui::icons::{
     ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, CloseIcon, CopyIcon, GridIcon,
     TrashIcon,
@@ -41,6 +47,8 @@ enum CanvasTool {
     Ellipse,
     Diamond,
     Hexagon,
+    Triangle,
+    Star,
     Pill,
     Text,
     Code,
@@ -253,6 +261,22 @@ fn shape_from_tool(tool: CanvasTool) -> Option<(CanvasNodeKind, f64, f64)> {
             160.0,
             120.0,
         )),
+        CanvasTool::Triangle => Some((
+            CanvasNodeKind::Shape {
+                shape: VectorShape::Triangle,
+                label: String::new(),
+            },
+            150.0,
+            130.0,
+        )),
+        CanvasTool::Star => Some((
+            CanvasNodeKind::Shape {
+                shape: VectorShape::Star,
+                label: String::new(),
+            },
+            150.0,
+            150.0,
+        )),
         CanvasTool::Pill => Some((
             CanvasNodeKind::Shape {
                 shape: VectorShape::Pill,
@@ -375,6 +399,83 @@ fn align_selected_nodes(doc: &mut CanvasDocument, selected: &[String], axis: Ali
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DistributeAxis {
+    Horizontal,
+    Vertical,
+}
+
+fn distribute_selected_nodes(doc: &mut CanvasDocument, selected: &[String], axis: DistributeAxis) {
+    let mut indices: Vec<usize> = doc
+        .nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| !n.locked && selected.iter().any(|id| id == &n.id))
+        .map(|(i, _)| i)
+        .collect();
+    if indices.len() < 3 {
+        return;
+    }
+    match axis {
+        DistributeAxis::Horizontal => {
+            indices.sort_by(|&a, &b| doc.nodes[a].x.partial_cmp(&doc.nodes[b].x).unwrap_or(std::cmp::Ordering::Equal));
+            let first_x = doc.nodes[indices[0]].x;
+            let last_idx = *indices.last().unwrap();
+            let last_right = doc.nodes[last_idx].x + doc.nodes[last_idx].width;
+            let total_w: f64 = indices.iter().map(|&i| doc.nodes[i].width).sum();
+            let gap = ((last_right - first_x - total_w) / ((indices.len() - 1) as f64)).max(0.0);
+            let mut cursor = first_x;
+            for i in indices {
+                doc.nodes[i].x = cursor.round();
+                cursor += doc.nodes[i].width + gap;
+            }
+        }
+        DistributeAxis::Vertical => {
+            indices.sort_by(|&a, &b| doc.nodes[a].y.partial_cmp(&doc.nodes[b].y).unwrap_or(std::cmp::Ordering::Equal));
+            let first_y = doc.nodes[indices[0]].y;
+            let last_idx = *indices.last().unwrap();
+            let last_bottom = doc.nodes[last_idx].y + doc.nodes[last_idx].height;
+            let total_h: f64 = indices.iter().map(|&i| doc.nodes[i].height).sum();
+            let gap = ((last_bottom - first_y - total_h) / ((indices.len() - 1) as f64)).max(0.0);
+            let mut cursor = first_y;
+            for i in indices {
+                doc.nodes[i].y = cursor.round();
+                cursor += doc.nodes[i].height + gap;
+            }
+        }
+    }
+}
+
+fn triangle_points(x: f64, y: f64, w: f64, h: f64) -> String {
+    format!(
+        "{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}",
+        x + w * 0.5,
+        y,
+        x + w,
+        y + h,
+        x,
+        y + h
+    )
+}
+
+fn star_points(x: f64, y: f64, w: f64, h: f64) -> String {
+    let cx = x + w * 0.5;
+    let cy = y + h * 0.5;
+    let rx = w * 0.5;
+    let ry = h * 0.5;
+    let mut pts = Vec::with_capacity(10);
+    for i in 0..10 {
+        let angle = -std::f64::consts::FRAC_PI_2 + (i as f64) * std::f64::consts::PI / 5.0;
+        let r_scale = if i % 2 == 0 { 1.0 } else { 0.42 };
+        pts.push(format!(
+            "{:.1},{:.1}",
+            cx + rx * r_scale * angle.cos(),
+            cy + ry * r_scale * angle.sin()
+        ));
+    }
+    pts.join(" ")
+}
+
 fn hexagon_points(x: f64, y: f64, w: f64, h: f64) -> String {
     let dx = w * 0.22;
     let cy = y + h * 0.5;
@@ -495,6 +596,20 @@ fn export_canvas_svg(doc: &CanvasDocument, dark: bool) -> String {
                     node.opacity
                 ));
             }
+            CanvasNodeKind::Shape { shape: VectorShape::Triangle, .. } => {
+                let pts = triangle_points(x, y, w, h);
+                out.push_str(&format!(
+                    "  <polygon points=\"{pts}\" fill=\"{fill}\" stroke=\"{stroke}\" stroke-width=\"{sw:.1}\" opacity=\"{:.2}\"/>\n",
+                    node.opacity
+                ));
+            }
+            CanvasNodeKind::Shape { shape: VectorShape::Star, .. } => {
+                let pts = star_points(x, y, w, h);
+                out.push_str(&format!(
+                    "  <polygon points=\"{pts}\" fill=\"{fill}\" stroke=\"{stroke}\" stroke-width=\"{sw:.1}\" opacity=\"{:.2}\"/>\n",
+                    node.opacity
+                ));
+            }
             CanvasNodeKind::Path { points, closed } => {
                 let d = world_path_for_node(node, points, *closed);
                 out.push_str(&format!(
@@ -597,6 +712,28 @@ fn ToolIcon(tool: CanvasTool) -> Element {
                 stroke_width: "1.5",
                 stroke_linejoin: "round",
                 polygon { points: "5,2.6 11,2.6 14,8 11,13.4 5,13.4 2,8" }
+            }
+        },
+        CanvasTool::Triangle => rsx! {
+            svg {
+                style: "{svg_props}",
+                view_box: "0 0 16 16",
+                fill: "none",
+                stroke: "currentColor",
+                stroke_width: "1.5",
+                stroke_linejoin: "round",
+                polygon { points: "8,2.5 14,13.5 2,13.5" }
+            }
+        },
+        CanvasTool::Star => rsx! {
+            svg {
+                style: "{svg_props}",
+                view_box: "0 0 16 16",
+                fill: "none",
+                stroke: "currentColor",
+                stroke_width: "1.4",
+                stroke_linejoin: "round",
+                polygon { points: "8,1.8 9.9,5.8 14.3,6.4 11.1,9.5 11.9,13.9 8,11.8 4.1,13.9 4.9,9.5 1.7,6.4 6.1,5.8" }
             }
         },
         CanvasTool::Pill => rsx! {
@@ -724,7 +861,7 @@ pub fn CanvasView() -> Element {
     let mut last_shape_tool = use_signal(|| CanvasTool::Rect);
     let mut last_conn_tool = use_signal(|| CanvasTool::Arrow);
     let mut dev_mode = use_signal(|| false);
-    let mut show_note_picker = use_signal(|| false);
+    let mut node_scrolls = use_signal(std::collections::HashMap::<String, f64>::new);
     let mut space_panning = use_signal(|| false);
     let mut selected_nodes = use_signal(Vec::<String>::new);
     let mut selected_edge = use_signal(|| Option::<String>::None);
@@ -1139,40 +1276,6 @@ pub fn CanvasView() -> Element {
                 class: "relative flex-1 min-w-0 min-h-0 overflow-hidden",
                 style: "background-color: {canvas_bg};",
 
-                // Floating Top-Left Pill (Title)
-                div {
-                    class: "absolute top-3 left-3 z-20 flex items-center gap-1 rounded-xl border border-border/80 bg-card/90 px-2 py-1 shadow-md backdrop-blur text-xs",
-                    onmousedown: move |e: MouseEvent| e.stop_propagation(),
-                    if is_canvas_file {
-                        Input {
-                            size: InputSize::Sm,
-                            variant: InputVariant::Ghost,
-                            title: "Edit title to rename canvas file",
-                            class: "min-w-24 max-w-44 h-6 px-1.5 py-0.5 text-xs font-medium text-foreground truncate",
-                            value: canvas_title_draft(),
-                            on_value_change: move |val: String| {
-                                canvas_title_draft.set(val.clone());
-                                state.rename_active_document(val, false);
-                                loaded_path.set((state.active_note_path)());
-                            },
-                            onkeydown: move |e: KeyboardEvent| {
-                                if e.key() == Key::Enter {
-                                    state.rename_active_document(canvas_title_draft(), true);
-                                    loaded_path.set((state.active_note_path)());
-                                }
-                            },
-                            onblur: move |_| {
-                                state.rename_active_document(canvas_title_draft(), true);
-                                loaded_path.set(None);
-                            },
-                        }
-                    } else {
-                        span { class: "px-1.5 text-xs font-medium text-foreground truncate max-w-40",
-                            "{canvas_title}"
-                        }
-                    }
-                }
-
                 // Floating Top-Right Pill (Undo/Redo + Zoom + Fit + Snap + Grid + Export SVG)
                 div {
                     class: "absolute top-3 right-3 z-20 flex items-center gap-0.5 rounded-xl border border-border/80 bg-card/90 px-1.5 py-1 shadow-md backdrop-blur text-xs",
@@ -1360,8 +1463,15 @@ pub fn CanvasView() -> Element {
                                     if !moved {
                                         push_history();
                                     }
-                                    let dx = (curr.x - last_client.x) / z;
-                                    let dy = (curr.y - last_client.y) / z;
+                                    let mut dx = (curr.x - last_client.x) / z;
+                                    let mut dy = (curr.y - last_client.y) / z;
+                                    if shift {
+                                        if (curr.x - start_client.x).abs() >= (curr.y - start_client.y).abs() {
+                                            dy = 0.0;
+                                        } else {
+                                            dx = 0.0;
+                                        }
+                                    }
                                     let sel = selected_nodes();
                                     let mut d = doc.write();
                                     for node in &mut d.nodes {
@@ -1747,11 +1857,33 @@ pub fn CanvasView() -> Element {
                             WheelDelta::Lines(v) => v.y * 24.0,
                             WheelDelta::Pages(v) => v.y * 200.0,
                         };
+                        let ctrl = e.modifiers().ctrl() || e.modifiers().meta();
+                        let el = e.element_coordinates();
                         let old_z = zoom().max(0.25);
+                        let old_p = pan();
+                        if !ctrl {
+                            let world_pt = Vec2::new((el.x - old_p.x) / old_z, (el.y - old_p.y) / old_z);
+                            let sel = selected_nodes();
+                            if let Some(hit_id) = doc
+                                .read()
+                                .nodes
+                                .iter()
+                                .rev()
+                                .find(|n| {
+                                    sel.contains(&n.id)
+                                        && matches!(n.kind, CanvasNodeKind::File { .. })
+                                        && n.bounds().contains_point(world_pt)
+                                })
+                                .map(|n| n.id.clone())
+                            {
+                                let mut map = node_scrolls.write();
+                                let cur = map.get(&hit_id).copied().unwrap_or(0.0);
+                                map.insert(hit_id, (cur + dy * 0.65).clamp(0.0, 2400.0));
+                                return;
+                            }
+                        }
                         let factor = if dy < 0.0 { 1.1 } else { 0.9 };
                         let new_z = (old_z * factor).clamp(0.25, 4.0);
-                        let el = e.element_coordinates();
-                        let old_p = pan();
                         let scale_ratio = new_z / old_z;
                         pan.set(Vec2::new(
                             el.x - (el.x - old_p.x) * scale_ratio,
@@ -1859,6 +1991,8 @@ pub fn CanvasView() -> Element {
                                 | CanvasTool::Ellipse
                                 | CanvasTool::Diamond
                                 | CanvasTool::Hexagon
+                                | CanvasTool::Triangle
+                                | CanvasTool::Star
                                 | CanvasTool::Pill
                                 | CanvasTool::Text
                                 | CanvasTool::Code => {
@@ -2339,20 +2473,75 @@ pub fn CanvasView() -> Element {
                                             }
                                             CanvasNodeKind::Shape { shape: VectorShape::Hexagon, .. } => {
                                                 let pts = hexagon_points(x, y, w, h);
+                                                let rot = if node.rotation.abs() > 0.01 {
+                                                    format!("rotate({} {} {})", node.rotation, cx, cy)
+                                                } else {
+                                                    String::new()
+                                                };
+                                                let dash = node.stroke_dash.as_deref().unwrap_or("");
                                                 rsx! {
                                                     polygon {
                                                         points: "{pts}",
+                                                        transform: "{rot}",
                                                         fill: "{fill_col}",
                                                         stroke: "{stroke_col}",
                                                         stroke_width: "{stroke_w}",
+                                                        stroke_dasharray: "{dash}",
+                                                        stroke_linejoin: "round",
+                                                    }
+                                                }
+                                            }
+                                            CanvasNodeKind::Shape { shape: VectorShape::Triangle, .. } => {
+                                                let pts = triangle_points(x, y, w, h);
+                                                let rot = if node.rotation.abs() > 0.01 {
+                                                    format!("rotate({} {} {})", node.rotation, cx, cy)
+                                                } else {
+                                                    String::new()
+                                                };
+                                                let dash = node.stroke_dash.as_deref().unwrap_or("");
+                                                rsx! {
+                                                    polygon {
+                                                        points: "{pts}",
+                                                        transform: "{rot}",
+                                                        fill: "{fill_col}",
+                                                        stroke: "{stroke_col}",
+                                                        stroke_width: "{stroke_w}",
+                                                        stroke_dasharray: "{dash}",
+                                                        stroke_linejoin: "round",
+                                                    }
+                                                }
+                                            }
+                                            CanvasNodeKind::Shape { shape: VectorShape::Star, .. } => {
+                                                let pts = star_points(x, y, w, h);
+                                                let rot = if node.rotation.abs() > 0.01 {
+                                                    format!("rotate({} {} {})", node.rotation, cx, cy)
+                                                } else {
+                                                    String::new()
+                                                };
+                                                let dash = node.stroke_dash.as_deref().unwrap_or("");
+                                                rsx! {
+                                                    polygon {
+                                                        points: "{pts}",
+                                                        transform: "{rot}",
+                                                        fill: "{fill_col}",
+                                                        stroke: "{stroke_col}",
+                                                        stroke_width: "{stroke_w}",
+                                                        stroke_dasharray: "{dash}",
                                                         stroke_linejoin: "round",
                                                     }
                                                 }
                                             }
                                             CanvasNodeKind::Path { points, closed } => {
                                                 let d = world_path_for_node(&node, points, *closed);
+                                                let rot = if node.rotation.abs() > 0.01 {
+                                                    format!("rotate({} {} {})", node.rotation, cx, cy)
+                                                } else {
+                                                    String::new()
+                                                };
+                                                let dash = node.stroke_dash.as_deref().unwrap_or("");
                                                 rsx! {
                                                     g {
+                                                        transform: "{rot}",
                                                         path {
                                                             d: "{d}",
                                                             fill: "none",
@@ -2364,6 +2553,7 @@ pub fn CanvasView() -> Element {
                                                             fill: "{fill_col}",
                                                             stroke: "{stroke_col}",
                                                             stroke_width: "{stroke_w}",
+                                                            stroke_dasharray: "{dash}",
                                                             stroke_linecap: "round",
                                                             stroke_linejoin: "round",
                                                         }
@@ -2399,12 +2589,16 @@ pub fn CanvasView() -> Element {
                                             CanvasNodeKind::File { file } => {
                                                 let vault_root = (state.vault)().map(|v| v.root_path);
                                                 let watcher_gen = (state.vault_watcher_gen)();
+                                                let active_db_schema = Some((state.db_schema)());
+                                                let scroll_y = node_scrolls().get(&node.id).copied().unwrap_or(0.0);
                                                 rsx! {
                                                     NoteCardNode {
                                                         node: node.clone(),
                                                         file: file.clone(),
                                                         vault_root,
                                                         watcher_gen,
+                                                        active_db_schema,
+                                                        scroll_y,
                                                         is_selected,
                                                         dark,
                                                         figma_blue: figma_blue.to_string(),
@@ -3720,6 +3914,159 @@ pub fn CanvasView() -> Element {
                                                             }
                                                         }
                                                     }
+                                                    div { class: "space-y-1.5",
+                                                        span { class: "text-[11px] text-muted-foreground", "Stroke Style" }
+                                                        div { class: "grid grid-cols-3 gap-1",
+                                                            for (dash_val, dash_lbl) in [(None, "Solid"), (Some("6,4"), "Dashed"), (Some("2,4"), "Dotted")] {
+                                                                {
+                                                                    let sel_d = sel_list.clone();
+                                                                    rsx! {
+                                                                        Button {
+                                                                            variant: ButtonVariant::Secondary,
+                                                                            size: ButtonSize::Xs,
+                                                                            class: "h-6 text-[10px]",
+                                                                            onclick: move |_| {
+                                                                                push_history();
+                                                                                let mut d = doc.write();
+                                                                                for node in &mut d.nodes {
+                                                                                    if sel_d.contains(&node.id) {
+                                                                                        node.stroke_dash = dash_val.map(str::to_string);
+                                                                                    }
+                                                                                }
+                                                                                drop(d);
+                                                                                sync_to_state();
+                                                                            },
+                                                                            "{dash_lbl}"
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                    div { class: "space-y-1.5",
+                                                        span { class: "text-[11px] text-muted-foreground", "Rotate" }
+                                                        div { class: "grid grid-cols-4 gap-1",
+                                                            for (rot_val, rot_lbl) in [(0.0, "0°"), (45.0, "45°"), (90.0, "90°"), (-45.0, "-45°")] {
+                                                                {
+                                                                    let sel_r = sel_list.clone();
+                                                                    rsx! {
+                                                                        Button {
+                                                                            variant: ButtonVariant::Secondary,
+                                                                            size: ButtonSize::Xs,
+                                                                            class: "h-6 text-[10px]",
+                                                                            onclick: move |_| {
+                                                                                push_history();
+                                                                                let mut d = doc.write();
+                                                                                for node in &mut d.nodes {
+                                                                                    if sel_r.contains(&node.id) {
+                                                                                        node.rotation = rot_val;
+                                                                                    }
+                                                                                }
+                                                                                drop(d);
+                                                                                sync_to_state();
+                                                                            },
+                                                                            "{rot_lbl}"
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                    if doc.read().nodes.iter().any(|n| sel_list.contains(&n.id) && matches!(n.kind, CanvasNodeKind::Path { .. })) {
+                                                        div { class: "space-y-1.5",
+                                                            span { class: "text-[11px] text-muted-foreground", "Vector Path" }
+                                                            div { class: "grid grid-cols-2 gap-1",
+                                                                {
+                                                                    let sel_p = sel_list.clone();
+                                                                    let sel_fh = sel_list.clone();
+                                                                    let sel_fv = sel_list.clone();
+                                                                    let sel_sim = sel_list.clone();
+                                                                    rsx! {
+                                                                        Button {
+                                                                            variant: ButtonVariant::Secondary,
+                                                                            size: ButtonSize::Xs,
+                                                                            class: "h-6 text-[10px]",
+                                                                            onclick: move |_| {
+                                                                                push_history();
+                                                                                let mut d = doc.write();
+                                                                                for node in &mut d.nodes {
+                                                                                    if sel_p.contains(&node.id) {
+                                                                                        if let CanvasNodeKind::Path { ref mut closed, .. } = node.kind {
+                                                                                            *closed = !*closed;
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                                drop(d);
+                                                                                sync_to_state();
+                                                                            },
+                                                                            "Toggle Close"
+                                                                        }
+                                                                        Button {
+                                                                            variant: ButtonVariant::Secondary,
+                                                                            size: ButtonSize::Xs,
+                                                                            class: "h-6 text-[10px]",
+                                                                            onclick: move |_| {
+                                                                                push_history();
+                                                                                let mut d = doc.write();
+                                                                                for node in &mut d.nodes {
+                                                                                    if sel_sim.contains(&node.id) {
+                                                                                        if let CanvasNodeKind::Path { ref mut points, .. } = node.kind {
+                                                                                            *points = mindvault_core::canvas::simplify_polyline(points, 0.025);
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                                drop(d);
+                                                                                sync_to_state();
+                                                                            },
+                                                                            "Simplify"
+                                                                        }
+                                                                        Button {
+                                                                            variant: ButtonVariant::Secondary,
+                                                                            size: ButtonSize::Xs,
+                                                                            class: "h-6 text-[10px]",
+                                                                            onclick: move |_| {
+                                                                                push_history();
+                                                                                let mut d = doc.write();
+                                                                                for node in &mut d.nodes {
+                                                                                    if sel_fh.contains(&node.id) {
+                                                                                        if let CanvasNodeKind::Path { ref mut points, .. } = node.kind {
+                                                                                            for p in points.iter_mut() {
+                                                                                                p.x = 1.0 - p.x;
+                                                                                            }
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                                drop(d);
+                                                                                sync_to_state();
+                                                                            },
+                                                                            "Flip H"
+                                                                        }
+                                                                        Button {
+                                                                            variant: ButtonVariant::Secondary,
+                                                                            size: ButtonSize::Xs,
+                                                                            class: "h-6 text-[10px]",
+                                                                            onclick: move |_| {
+                                                                                push_history();
+                                                                                let mut d = doc.write();
+                                                                                for node in &mut d.nodes {
+                                                                                    if sel_fv.contains(&node.id) {
+                                                                                        if let CanvasNodeKind::Path { ref mut points, .. } = node.kind {
+                                                                                            for p in points.iter_mut() {
+                                                                                                p.y = 1.0 - p.y;
+                                                                                            }
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                                drop(d);
+                                                                                sync_to_state();
+                                                                            },
+                                                                            "Flip V"
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -3766,6 +4113,27 @@ pub fn CanvasView() -> Element {
                                                                     sync_to_state();
                                                                 },
                                                                 "{tip}"
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                if sel_count >= 3 {
+                                                    DropdownSeparator {}
+                                                    for (d_axis, d_tip) in [
+                                                        (DistributeAxis::Horizontal, "Distribute Horizontally"),
+                                                        (DistributeAxis::Vertical, "Distribute Vertically"),
+                                                    ] {
+                                                        {
+                                                            let sel_dist = sel_list.clone();
+                                                            rsx! {
+                                                                DropdownItem {
+                                                                    onclick: move |_| {
+                                                                        push_history();
+                                                                        distribute_selected_nodes(&mut doc.write(), &sel_dist, d_axis);
+                                                                        sync_to_state();
+                                                                    },
+                                                                    "{d_tip}"
+                                                                }
                                                             }
                                                         }
                                                     }
@@ -3879,6 +4247,8 @@ pub fn CanvasView() -> Element {
                                     | CanvasTool::Ellipse
                                     | CanvasTool::Diamond
                                     | CanvasTool::Hexagon
+                                    | CanvasTool::Triangle
+                                    | CanvasTool::Star
                                     | CanvasTool::Pill
                             );
                             let draw_active = matches!(current_tool, CanvasTool::Pen | CanvasTool::Arrow | CanvasTool::Line);
@@ -3901,11 +4271,20 @@ pub fn CanvasView() -> Element {
                                 tool.set(next_tool);
                             };
 
+                            let density = use_density();
+                            let link_trigger_cls = button_class(
+                                ButtonVariant::Ghost,
+                                ButtonSize::IconSm,
+                                density,
+                                "h-8 w-8 p-0 rounded-xl text-muted-foreground hover:text-foreground",
+                            );
                             rsx! {
                                 div { class: "pointer-events-none absolute bottom-4 inset-x-0 z-30 flex justify-center",
                                     div {
-                                        class: "pointer-events-auto flex items-center gap-1.5 rounded-2xl border border-border/80 bg-card px-2 py-1.5 shadow-2xl",
+                                        class: "pointer-events-auto",
                                         onmousedown: move |e: MouseEvent| e.stop_propagation(),
+                                        Card {
+                                            class: "flex flex-row items-center gap-1 rounded-2xl px-2 py-1.5 shadow-2xl",
                                     // 1. Move / Pan Slot (unified split pill: shadcn Button + Dropdown)
                                     div {
                                         class: if move_active {
@@ -4068,6 +4447,8 @@ pub fn CanvasView() -> Element {
                                                     (CanvasTool::Ellipse, "Ellipse", "o"),
                                                     (CanvasTool::Diamond, "Diamond", ""),
                                                     (CanvasTool::Hexagon, "Hexagon", ""),
+                                                    (CanvasTool::Triangle, "Triangle", ""),
+                                                    (CanvasTool::Star, "Star", ""),
                                                     (CanvasTool::Pill, "Pill", ""),
                                                 ] {
                                                     DropdownCheckboxItem {
@@ -4220,65 +4601,99 @@ pub fn CanvasView() -> Element {
 
                                     Separator { orientation: SeparatorOrientation::Vertical, class: "h-5 mx-1" }
 
-                                    // Link Vault Note onto Canvas
-                                    div { class: "relative",
-                                        Button {
-                                            variant: if show_note_picker() { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
-                                            size: ButtonSize::Sm,
-                                            title: "Add Note to Canvas",
-                                            class: "h-9 px-2.5 rounded-xl text-xs font-medium text-muted-foreground hover:text-foreground",
-                                            onclick: move |_| show_note_picker.set(!show_note_picker()),
-                                            "+ Note"
+                                    // 7. Link Vault Note onto Canvas (shadcn Dropdown + custom SVG icon)
+                                    {
+                                        let mut note_files: Vec<String> = Vec::new();
+                                        fn collect_md(nodes: &[mindvault_core::VaultNode], out: &mut Vec<String>) {
+                                            for n in nodes {
+                                                if out.len() >= 64 { return; }
+                                                match n {
+                                                    mindvault_core::VaultNode::Note { relative_path, kind: mindvault_core::DocumentKind::Markdown, .. } => {
+                                                        out.push(relative_path.to_string_lossy().replace('\\', "/"));
+                                                    }
+                                                    mindvault_core::VaultNode::Folder { children, .. } => collect_md(children, out),
+                                                    _ => {}
+                                                }
+                                            }
                                         }
-                                        if show_note_picker() {
-                                            {
-                                                let mut note_files: Vec<String> = Vec::new();
-                                                fn collect_md(nodes: &[mindvault_core::VaultNode], out: &mut Vec<String>) {
-                                                    for n in nodes {
-                                                        if out.len() >= 16 { return; }
-                                                        match n {
-                                                            mindvault_core::VaultNode::Note { relative_path, kind: mindvault_core::DocumentKind::Markdown, .. } => {
-                                                                out.push(relative_path.to_string_lossy().replace('\\', "/"));
+                                        collect_md(&(state.vault_tree)(), &mut note_files);
+                                        note_files.sort();
+                                        rsx! {
+                                            Dropdown {
+                                                Tooltip { delay_ms: 250,
+                                                    TooltipTrigger {
+                                                        DropdownTrigger {
+                                                            class: link_trigger_cls.clone(),
+                                                            svg {
+                                                                style: "width: 17px; height: 17px;",
+                                                                view_box: "0 0 16 16",
+                                                                fill: "none",
+                                                                stroke: "currentColor",
+                                                                stroke_width: "1.5",
+                                                                stroke_linecap: "round",
+                                                                stroke_linejoin: "round",
+                                                                path { d: "M4 2.2h5.2L12.8 5.8v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3.2a1 1 0 0 1 1-1z" }
+                                                                polyline { points: "9,2.2 9,6 12.8,6" }
+                                                                line { x1: "5.5", y1: "8.8", x2: "10.5", y2: "8.8" }
+                                                                line { x1: "5.5", y1: "11.3", x2: "8.8", y2: "11.3" }
                                                             }
-                                                            mindvault_core::VaultNode::Folder { children, .. } => collect_md(children, out),
-                                                            _ => {}
                                                         }
                                                     }
+                                                    TooltipContent {
+                                                        side: OverlaySide::Top,
+                                                        side_offset: 8,
+                                                        class: "px-2 py-1 text-[11px] bg-popover text-popover-foreground border border-border shadow-md whitespace-nowrap",
+                                                        "Link Vault Note"
+                                                    }
                                                 }
-                                                collect_md(&(state.vault_tree)(), &mut note_files);
-                                                rsx! {
-                                                    div {
-                                                        class: "absolute bottom-12 left-0 w-60 max-h-64 overflow-y-auto rounded-xl border border-border bg-popover p-1.5 shadow-xl z-50",
-                                                        onmousedown: move |e| e.stop_propagation(),
-                                                        div { class: "px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground",
-                                                            "Link Vault Note"
+                                                DropdownContent {
+                                                    side: OverlaySide::Top,
+                                                    align: OverlayAlign::Center,
+                                                    side_offset: 10,
+                                                    class: "min-w-60 p-1",
+                                                    DropdownLabel { "Link Vault Note" }
+                                                    DropdownSeparator {}
+                                                    if note_files.is_empty() {
+                                                        div { class: "px-2.5 py-2 text-xs text-muted-foreground",
+                                                            "No notes in vault"
                                                         }
-                                                        if note_files.is_empty() {
-                                                            div { class: "px-2 py-2 text-xs text-muted-foreground", "No notes in vault" }
-                                                        } else {
-                                                            for nf in note_files {
-                                                                {
-                                                                    let nf_click = nf.clone();
-                                                                    rsx! {
-                                                                        button {
-                                                                            r#type: "button",
-                                                                            class: "w-full text-left px-2 py-1.5 rounded-lg text-xs font-mono truncate hover:bg-accent text-foreground cursor-pointer",
-                                                                            onclick: move |_| {
-                                                                                push_history();
-                                                                                let idx_n = doc.read().nodes.len() as f64;
-                                                                                let nd = CanvasNode::new(
-                                                                                    format!("node_{}", doc.read().nodes.len() + 1),
-                                                                                    CanvasNodeKind::File { file: nf_click.clone() },
-                                                                                    140.0 + (idx_n % 4.0) * 40.0,
-                                                                                    140.0 + (idx_n % 4.0) * 40.0,
-                                                                                    300.0,
-                                                                                    220.0,
-                                                                                );
-                                                                                doc.write().nodes.push(nd);
-                                                                                sync_to_state();
-                                                                                show_note_picker.set(false);
-                                                                            },
-                                                                            "{nf}"
+                                                    } else {
+                                                        ScrollArea { orientation: ScrollAreaOrientation::Vertical, class: "max-h-60",
+                                                            ScrollAreaViewport {
+                                                                ScrollAreaContent {
+                                                                    DropdownGroup { class: "p-0",
+                                                                        for nf in note_files {
+                                                                            {
+                                                                                let nf_click = nf.clone();
+                                                                                rsx! {
+                                                                                    DropdownItem {
+                                                                                        class: "justify-between gap-2 text-xs",
+                                                                                        onclick: move |_| {
+                                                                                            let z = zoom().max(0.25);
+                                                                                            let p = pan();
+                                                                                            let idx_n = (doc.read().nodes.len() % 4) as f64;
+                                                                                            let wx = (-p.x + 240.0) / z + idx_n * 28.0;
+                                                                                            let wy = (-p.y + 160.0) / z + idx_n * 28.0;
+                                                                                            push_history();
+                                                                                            let id = next_id("note");
+                                                                                            doc.write().nodes.push(CanvasNode::new(
+                                                                                                id.clone(),
+                                                                                                CanvasNodeKind::File { file: nf_click.clone() },
+                                                                                                wx,
+                                                                                                wy,
+                                                                                                300.0,
+                                                                                                220.0,
+                                                                                            ));
+                                                                                            selected_nodes.set(vec![id]);
+                                                                                            selected_edge.set(None);
+                                                                                            select_tool(CanvasTool::Select);
+                                                                                            sync_to_state();
+                                                                                        },
+                                                                                        span { class: "font-mono truncate", "{nf}" }
+                                                                                        Badge { variant: BadgeVariant::Secondary, class: "text-[9px] px-1 py-0 shrink-0", "MD" }
+                                                                                    }
+                                                                                }
+                                                                            }
                                                                         }
                                                                     }
                                                                 }
@@ -4290,42 +4705,158 @@ pub fn CanvasView() -> Element {
                                         }
                                     }
 
-                                    // Add DB Builder Schema onto Canvas
-                                    Button {
-                                        variant: ButtonVariant::Ghost,
-                                        size: ButtonSize::Sm,
-                                        title: "Add Database Builder Schema to Canvas",
-                                        class: "h-9 px-2.5 rounded-xl text-xs font-medium text-muted-foreground hover:text-foreground",
-                                        onclick: move |_| {
-                                            push_history();
-                                            let s = (state.db_schema)();
-                                            let engine_str = match s.engine {
-                                                mindvault_core::db_builder::DbEngine::Sql => "sql",
-                                                mindvault_core::db_builder::DbEngine::Postgres => "postgres",
-                                                mindvault_core::db_builder::DbEngine::MongoDb => "mongodb",
-                                            }.to_string();
-                                            let idx_n = doc.read().nodes.len() as f64;
-                                            let nd = CanvasNode::new(
-                                                format!("node_{}", doc.read().nodes.len() + 1),
-                                                CanvasNodeKind::Schema {
-                                                    title: s.name.clone(),
-                                                    engine: engine_str,
-                                                    code: s.generate_code(),
-                                                },
-                                                180.0 + (idx_n % 4.0) * 40.0,
-                                                160.0 + (idx_n % 4.0) * 40.0,
-                                                540.0,
-                                                320.0,
-                                            );
-                                            doc.write().nodes.push(nd);
-                                            sync_to_state();
-                                        },
-                                        "+ DB Schema"
+                                    // 8. Add Database Schema onto Canvas (shadcn Dropdown + custom SVG icon)
+                                    {
+                                        let mut db_files: Vec<String> = Vec::new();
+                                        fn collect_db(nodes: &[mindvault_core::VaultNode], out: &mut Vec<String>) {
+                                            for n in nodes {
+                                                if out.len() >= 64 { return; }
+                                                match n {
+                                                    mindvault_core::VaultNode::Note { relative_path, kind: mindvault_core::DocumentKind::Database, .. } => {
+                                                        out.push(relative_path.to_string_lossy().replace('\\', "/"));
+                                                    }
+                                                    mindvault_core::VaultNode::Folder { children, .. } => collect_db(children, out),
+                                                    _ => {}
+                                                }
+                                            }
+                                        }
+                                        collect_db(&(state.vault_tree)(), &mut db_files);
+                                        db_files.sort();
+                                        let active_schema = (state.db_schema)();
+                                        rsx! {
+                                            Dropdown {
+                                                Tooltip { delay_ms: 250,
+                                                    TooltipTrigger {
+                                                        DropdownTrigger {
+                                                            class: link_trigger_cls.clone(),
+                                                            svg {
+                                                                style: "width: 17px; height: 17px;",
+                                                                view_box: "0 0 16 16",
+                                                                fill: "none",
+                                                                stroke: "currentColor",
+                                                                stroke_width: "1.5",
+                                                                stroke_linecap: "round",
+                                                                stroke_linejoin: "round",
+                                                                ellipse { cx: "8", cy: "4.2", rx: "5", ry: "1.9" }
+                                                                path { d: "M3 4.2v3.8c0 1.05 2.24 1.9 5 1.9s5-.85 5-1.9V4.2" }
+                                                                path { d: "M3 8v3.8c0 1.05 2.24 1.9 5 1.9s5-.85 5-1.9V8" }
+                                                            }
+                                                        }
+                                                    }
+                                                    TooltipContent {
+                                                        side: OverlaySide::Top,
+                                                        side_offset: 8,
+                                                        class: "px-2 py-1 text-[11px] bg-popover text-popover-foreground border border-border shadow-md whitespace-nowrap",
+                                                        "Add Database Schema"
+                                                    }
+                                                }
+                                                DropdownContent {
+                                                    side: OverlaySide::Top,
+                                                    align: OverlayAlign::Center,
+                                                    side_offset: 10,
+                                                    class: "min-w-60 p-1",
+                                                    DropdownLabel { "Add Database Schema" }
+                                                    DropdownSeparator {}
+                                                    DropdownItem {
+                                                        class: "justify-between gap-2 text-xs",
+                                                        onclick: move |_| {
+                                                            let z = zoom().max(0.25);
+                                                            let p = pan();
+                                                            let idx_n = (doc.read().nodes.len() % 4) as f64;
+                                                            let wx = (-p.x + 240.0) / z + idx_n * 28.0;
+                                                            let wy = (-p.y + 160.0) / z + idx_n * 28.0;
+                                                            push_history();
+                                                            let s = (state.db_schema)();
+                                                            let engine_str = match s.engine {
+                                                                mindvault_core::db_builder::DbEngine::Sql => "sql",
+                                                                mindvault_core::db_builder::DbEngine::Postgres => "postgres",
+                                                                mindvault_core::db_builder::DbEngine::MongoDb => "mongodb",
+                                                            }.to_string();
+                                                            let id = next_id("schema");
+                                                            doc.write().nodes.push(CanvasNode::new(
+                                                                id.clone(),
+                                                                CanvasNodeKind::Schema {
+                                                                    title: s.name.clone(),
+                                                                    engine: engine_str,
+                                                                    code: s.generate_code(),
+                                                                },
+                                                                wx,
+                                                                wy,
+                                                                540.0,
+                                                                320.0,
+                                                            ));
+                                                            selected_nodes.set(vec![id]);
+                                                            selected_edge.set(None);
+                                                            select_tool(CanvasTool::Select);
+                                                            sync_to_state();
+                                                        },
+                                                        span { class: "font-mono truncate", "{active_schema.name}" }
+                                                        Badge { variant: BadgeVariant::Default, class: "text-[9px] px-1 py-0 shrink-0", "Active" }
+                                                    }
+                                                    if !db_files.is_empty() {
+                                                        DropdownSeparator {}
+                                                        ScrollArea { orientation: ScrollAreaOrientation::Vertical, class: "max-h-48",
+                                                            ScrollAreaViewport {
+                                                                ScrollAreaContent {
+                                                                    DropdownGroup { class: "p-0",
+                                                                        for dbf in db_files {
+                                                                            {
+                                                                                let dbf_click = dbf.clone();
+                                                                                rsx! {
+                                                                                    DropdownItem {
+                                                                                        class: "justify-between gap-2 text-xs",
+                                                                                        onclick: move |_| {
+                                                                                            let Some(info) = (state.vault)() else { return; };
+                                                                                            let Ok(raw) = std::fs::read_to_string(info.root_path.join(&dbf_click)) else { return; };
+                                                                                            let s = mindvault_core::db_builder::DbSchemaDocument::from_json(&raw);
+                                                                                            let engine_str = match s.engine {
+                                                                mindvault_core::db_builder::DbEngine::Sql => "sql",
+                                                                mindvault_core::db_builder::DbEngine::Postgres => "postgres",
+                                                                mindvault_core::db_builder::DbEngine::MongoDb => "mongodb",
+                                                                                            }.to_string();
+                                                                                            let z = zoom().max(0.25);
+                                                                                            let p = pan();
+                                                                                            let idx_n = (doc.read().nodes.len() % 4) as f64;
+                                                                                            let wx = (-p.x + 240.0) / z + idx_n * 28.0;
+                                                                                            let wy = (-p.y + 160.0) / z + idx_n * 28.0;
+                                                                                            push_history();
+                                                                                            let id = next_id("schema");
+                                                                                            doc.write().nodes.push(CanvasNode::new(
+                                                                id.clone(),
+                                                                CanvasNodeKind::Schema {
+                                                                    title: s.name.clone(),
+                                                                    engine: engine_str,
+                                                                    code: s.generate_code(),
+                                                                },
+                                                                wx,
+                                                                wy,
+                                                                540.0,
+                                                                320.0,
+                                                            ));
+                                                                                            selected_nodes.set(vec![id]);
+                                                                                            selected_edge.set(None);
+                                                                                            select_tool(CanvasTool::Select);
+                                                                                            sync_to_state();
+                                                                                        },
+                                                                                        span { class: "font-mono truncate", "{dbf}" }
+                                                                                        Badge { variant: BadgeVariant::Secondary, class: "text-[9px] px-1 py-0 shrink-0", "DB" }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
 
                                     Separator { orientation: SeparatorOrientation::Vertical, class: "h-5 mx-1" }
 
-                                    // 7. Dev / Code Inspector Toggle (shadcn Toggle)
+                                    // 9. Dev / Code Inspector Toggle (shadcn Toggle)
                                     Toggle {
                                         variant: ToggleVariant::Outline,
                                         size: ToggleSize::Sm,
@@ -4348,6 +4879,7 @@ pub fn CanvasView() -> Element {
                                             polyline { points: "5.5,4.5 2,8 5.5,11.5" }
                                             polyline { points: "10.5,4.5 14,8 10.5,11.5" }
                                             line { x1: "9", y1: "3.5", x2: "7", y2: "12.5" }
+                                        }
                                         }
                                     }
                                     }

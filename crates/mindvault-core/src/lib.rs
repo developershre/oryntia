@@ -2,6 +2,7 @@ pub mod assistant;
 pub mod canvas;
 pub mod db_builder;
 pub mod document;
+pub mod editor_engine;
 pub mod error;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod pdf_editor;

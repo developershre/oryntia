@@ -201,19 +201,21 @@ pub fn DbBuilderView() -> Element {
                             "ERD Studio"
                         }
                     }
-                    input {
-                        r#type: "text",
-                        value: "{schema.name}",
-                        placeholder: "database_name",
-                        class: "h-7 w-40 rounded-md border border-border bg-background px-2.5 text-xs font-mono text-foreground focus:outline-none focus:border-primary",
-                        oninput: move |e| {
-                            let mut s = (state.db_schema)();
-                            s.name = e.value();
-                            let next_code = s.generate_code();
-                            state.db_schema.set(s);
-                            code_text.set(next_code);
-                            diagnostics.set(Vec::new());
-                        },
+                    if !is_db_file {
+                        input {
+                            r#type: "text",
+                            value: "{schema.name}",
+                            placeholder: "database_name",
+                            class: "h-7 w-40 rounded-md border border-border bg-background px-2.5 text-xs font-mono text-foreground focus:outline-none focus:border-primary",
+                            oninput: move |e| {
+                                let mut s = (state.db_schema)();
+                                s.name = e.value();
+                                let next_code = s.generate_code();
+                                state.db_schema.set(s);
+                                code_text.set(next_code);
+                                diagnostics.set(Vec::new());
+                            },
+                        }
                     }
                     // Engine Switcher (converts schema to target dialect)
                     div { class: "inline-flex items-center rounded-md border border-border bg-background p-0.5 gap-0.5",

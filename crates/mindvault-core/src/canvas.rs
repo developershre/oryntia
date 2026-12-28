@@ -194,6 +194,8 @@ pub enum VectorShape {
     Ellipse,
     Diamond,
     Hexagon,
+    Triangle,
+    Star,
     Pill,
 }
 
@@ -282,6 +284,10 @@ pub struct CanvasNode {
     #[serde(default = "default_opacity")]
     pub opacity: f64,
     #[serde(default)]
+    pub rotation: f64,
+    #[serde(default)]
+    pub stroke_dash: Option<String>,
+    #[serde(default)]
     pub locked: bool,
 }
 
@@ -341,6 +347,8 @@ impl CanvasNode {
             },
             font_size: if is_code { 12.0 } else { 13.0 },
             opacity: 1.0,
+            rotation: 0.0,
+            stroke_dash: None,
             locked: false,
         }
     }

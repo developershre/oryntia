@@ -19,9 +19,9 @@ impl InputSize {
     /// The size's height, padding, and text classes.
     pub const fn class(self) -> &'static str {
         match self {
-            Self::Sm => "h-8 px-2.5 py-1 text-xs",
-            Self::Md => "h-10 px-3 py-2 text-sm",
-            Self::Lg => "h-12 px-4 py-2.5 text-base",
+            Self::Sm => "h-8 px-3 py-1.5 text-xs",
+            Self::Md => "h-10 px-4 py-2.5 text-sm",
+            Self::Lg => "h-12 px-5 py-3 text-base",
         }
     }
 }
@@ -38,7 +38,7 @@ pub enum InputVariant {
     Soft,
 }
 
-const INPUT_BASE_CLASS: &str = "flex h-10 w-full rounded-md border bg-background px-3 py-2 text-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50";
+const INPUT_BASE_CLASS: &str = "flex h-10 w-full rounded-md border bg-background px-4 py-2.5 text-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50";
 const INPUT_CORE_CLASS: &str = "flex w-full rounded-md border transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50";
 
 const fn input_surface_class(variant: InputVariant, invalid: bool) -> &'static str {

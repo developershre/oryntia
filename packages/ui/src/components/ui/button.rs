@@ -71,9 +71,9 @@ impl ButtonSize {
     /// The size's height, padding, and text size classes.
     pub const fn class(self) -> &'static str {
         match self {
-            Self::Xs => "h-7 px-2.5 text-xs",
-            Self::Sm => "h-8 px-3 text-sm",
-            Self::Md => "h-10 px-4 text-sm",
+            Self::Xs => "h-7 px-3 text-xs",
+            Self::Sm => "h-8 px-3.5 text-sm",
+            Self::Md => "h-10 px-5 text-sm",
             Self::Lg => "h-12 px-6 text-base",
             Self::Icon => "h-10 w-10",
             Self::IconSm => "h-8 w-8",
