@@ -1,6 +1,6 @@
 use dioxus::desktop::use_window;
 use dioxus::prelude::*;
-use mindvault_core::AssistantScope;
+use orynthia_core::AssistantScope;
 use ui::components::ui::badge::{Badge, BadgeVariant};
 use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};
 use ui::components::ui::separator::Separator;

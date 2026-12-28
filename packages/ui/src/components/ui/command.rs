@@ -8,7 +8,7 @@ use super::utils::{classes, merge_classes};
 use dioxus::prelude::*;
 
 const COMMAND_BASE_CLASS: &str =
-    "flex h-full w-full flex-col overflow-hidden rounded-md bg-background text-foreground";
+    "flex h-full w-full flex-col overflow-hidden rounded-lg bg-popover text-popover-foreground";
 const COMMAND_INPUT_BASE_CLASS: &str = "flex h-11 w-full rounded-md bg-transparent px-4 py-2.5 text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50";
 const COMMAND_LIST_BASE_CLASS: &str = "max-h-80 overflow-y-auto overflow-x-hidden";
 const COMMAND_EMPTY_BASE_CLASS: &str = "py-6 text-center text-sm text-muted-foreground";

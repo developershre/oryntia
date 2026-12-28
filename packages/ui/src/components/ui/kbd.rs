@@ -25,7 +25,7 @@ impl KbdSize {
     }
 }
 
-const KBD_BASE_CLASS: &str = "inline-flex items-center justify-center rounded border border-border bg-muted font-mono font-medium text-muted-foreground shadow-sm";
+const KBD_BASE_CLASS: &str = "inline-flex items-center justify-center gap-1 rounded-sm border border-border/70 bg-muted font-mono font-medium text-muted-foreground select-none shadow-xs";
 
 /// Classes for the key: base classes, the size's, then `class` merged over them.
 pub fn kbd_class(size: KbdSize, class: &str) -> String {

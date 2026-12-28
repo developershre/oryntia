@@ -9,7 +9,7 @@ use super::root_state::use_root_context;
 use super::utils::{classes, merge_classes};
 use dioxus::prelude::*;
 
-const POPOVER_CONTENT_BASE_CLASS: &str = "z-50 w-72 rounded-md border border-border bg-popover p-4 text-popover-foreground shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const POPOVER_CONTENT_BASE_CLASS: &str = "z-50 w-72 rounded-lg border border-border bg-popover p-4 text-popover-foreground shadow-md outline-none";
 const POPOVER_HEADER_BASE_CLASS: &str = "grid gap-1";
 const POPOVER_TITLE_BASE_CLASS: &str = "font-medium leading-none text-foreground";
 const POPOVER_DESCRIPTION_BASE_CLASS: &str = "text-sm text-muted-foreground";

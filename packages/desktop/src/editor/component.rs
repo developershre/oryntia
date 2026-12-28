@@ -1,5 +1,5 @@
 use dioxus::prelude::*;
-use mindvault_core::editor_engine::{tokenize_visible_lines, LineIndex, TokenKind};
+use orynthia_core::editor_engine::{tokenize_visible_lines, LineIndex, TokenKind};
 
 use crate::editor::config::EditorConfig;
 use crate::editor::state::{EditorMode, EditorState};
@@ -103,14 +103,14 @@ pub fn MarkdownEditor(
 
     rsx! {
         div {
-            class: "relative flex-1 flex min-h-0 w-full overflow-hidden rounded-lg border border-border/50 bg-background/60",
+            class: "relative flex-1 flex min-h-0 w-full overflow-hidden rounded-xl bg-background/60",
             style: "font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;",
 
             if show_gutter {
                 div {
-                    class: "w-12 shrink-0 select-none overflow-hidden border-r border-border/50 bg-muted/15 text-right pr-2.5 text-muted-foreground/50",
+                    class: "w-12 shrink-0 select-none overflow-hidden bg-muted/20 text-right pr-3 text-muted-foreground/50",
                     style: "font-size: {font_sz * 0.85}px; line-height: {line_h}px;",
-                    div { style: "transform: translateY(-{scroll_top()}px); padding-top: 12px;",
+                    div { style: "transform: translateY(-{scroll_top()}px); padding-top: 16px;",
                         div { style: "height: {top_spacer_h}px;" }
                         for vline in &visible_lines {
                             div {
@@ -138,7 +138,7 @@ pub fn MarkdownEditor(
                 div {
                     class: "pointer-events-none absolute inset-0 overflow-hidden",
                     div {
-                        style: "transform: translate(-{scroll_left()}px, -{scroll_top()}px); padding: 12px 16px; min-height: {total_content_h}px;",
+                        style: "transform: translate(-{scroll_left()}px, -{scroll_top()}px); padding: 16px 20px; min-height: {total_content_h}px;",
                         if !wrap_lines {
                             div { style: "height: {top_spacer_h}px;" }
                         }
@@ -180,8 +180,8 @@ pub fn MarkdownEditor(
                     wrap: if wrap_lines { "soft" } else { "off" },
                     value: "{cur_text}",
                     placeholder: "Start writing Markdown...",
-                    style: "font-size: {font_sz}px; line-height: {line_h}px; padding: 12px 16px; color: transparent; caret-color: {caret_col}; background: transparent; tab-size: 4;",
-                    class: "{textarea_wrap_cls}",
+                    style: "font-size: {font_sz}px; line-height: {line_h}px; padding: 16px 20px; color: transparent; caret-color: {caret_col}; background: transparent; tab-size: 4;",
+                    class: "{textarea_wrap_cls} overscroll-contain",
                     onscroll: move |e| {
                         scroll_top.set(e.scroll_top());
                         scroll_left.set(e.scroll_left());

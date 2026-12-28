@@ -45,7 +45,11 @@ pub fn DesktopTitlebar() -> Element {
             if left_open {
                 div {
                     style: "width: {left_width}px;",
-                    class: "h-full shrink-0 bg-sidebar border-r border-sidebar-border px-2.5 flex items-center justify-between",
+                    class: if (state.resizing_left_sidebar)() {
+                        "h-full shrink-0 bg-sidebar border-r border-sidebar-border px-2.5 flex items-center justify-between"
+                    } else {
+                        "h-full shrink-0 bg-sidebar border-r border-sidebar-border px-2.5 flex items-center justify-between transition-[width] duration-200 ease-out"
+                    },
                     div { class: "flex items-center gap-1.5",
                         Menubar { class: "h-8 border-none bg-transparent p-0 gap-0 shadow-none",
                             MenubarMenu {

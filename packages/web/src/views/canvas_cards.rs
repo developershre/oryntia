@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use dioxus::prelude::*;
-use mindvault_core::db_builder::{DbColumn, DbEngine, DbSchemaDocument};
-use mindvault_core::{
+use orynthia_core::db_builder::{DbColumn, DbEngine, DbSchemaDocument};
+use orynthia_core::{
     parse_document_blocks, BlockKind, CanvasColor, CanvasNode, DocumentKind, InlineSpan,
 };
 

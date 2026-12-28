@@ -1214,8 +1214,8 @@ version = "0.1.9"
 dependencies = [
  "dioxus",
  "image",
- "mindvault-core",
- "mindvault-storage",
+ "orynthia-core",
+ "orynthia-storage",
  "rfd",
  "serde",
  "serde_json",
@@ -3839,38 +3839,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mindvault-core"
-version = "0.1.9"
-dependencies = [
- "async-openai",
- "flate2",
- "gemini-genai",
- "lopdf",
- "notify",
- "pdf-extract",
- "pulldown-cmark",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.24",
- "walkdir",
-]
-
-[[package]]
-name = "mindvault-storage"
-version = "0.1.9"
-dependencies = [
- "flate2",
- "mindvault-core",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.24",
- "uuid",
-]
-
-[[package]]
 name = "minimal-lexical"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4360,6 +4328,38 @@ name = "option-ext"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
+
+[[package]]
+name = "orynthia-core"
+version = "0.1.9"
+dependencies = [
+ "async-openai",
+ "flate2",
+ "gemini-genai",
+ "lopdf",
+ "notify",
+ "pdf-extract",
+ "pulldown-cmark",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.24",
+ "walkdir",
+]
+
+[[package]]
+name = "orynthia-storage"
+version = "0.1.9"
+dependencies = [
+ "flate2",
+ "orynthia-core",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.24",
+ "uuid",
+]
 
 [[package]]
 name = "pango"
@@ -7004,7 +7004,7 @@ name = "web"
 version = "0.1.9"
 dependencies = [
  "dioxus",
- "mindvault-core",
+ "orynthia-core",
  "serde",
  "serde_json",
  "ui",

@@ -1,7 +1,7 @@
 use dioxus::html::geometry::WheelDelta;
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
-use mindvault_core::{
+use orynthia_core::{
     edge_svg_path, ArrowKind, CanvasDocument, CanvasEdge, CanvasNode, CanvasNodeKind, DocumentKind,
     EdgeStyle, Rect, Vec2, VectorShape,
 };
@@ -923,9 +923,9 @@ pub fn CanvasView() -> Element {
                                 onclick: move |_| {
                                     let s = (state.db_schema)();
                                     let eng = match s.engine {
-                                        mindvault_core::db_builder::DbEngine::Sql => "sql",
-                                        mindvault_core::db_builder::DbEngine::Postgres => "postgres",
-                                        mindvault_core::db_builder::DbEngine::MongoDb => "mongodb",
+                                        orynthia_core::db_builder::DbEngine::Sql => "sql",
+                                        orynthia_core::db_builder::DbEngine::Postgres => "postgres",
+                                        orynthia_core::db_builder::DbEngine::MongoDb => "mongodb",
                                     }.to_string();
                                     let idx_n = doc.read().nodes.len() as f64;
                                     let nd = CanvasNode::new(

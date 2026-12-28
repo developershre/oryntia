@@ -1,7 +1,10 @@
 use dioxus::desktop::use_window;
 use dioxus::prelude::*;
-use mindvault_core::DocumentKind;
+use orynthia_core::DocumentKind;
 use ui::components::ui::badge::{Badge, BadgeVariant};
+use ui::components::ui::breadcrumb::{
+    Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage,
+};
 use ui::components::ui::button::{button_class, Button, ButtonSize, ButtonVariant};
 use ui::components::ui::context_menu::{
     ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut,
@@ -26,7 +29,7 @@ use crate::keybindings::ShortcutAction;
 use crate::state::{ActivePage, EditorMode, LeftPanel, RightPanel, WorkspaceState};
 use crate::views::{open_settings_window, AssistantView, CanvasView, DbBuilderView, GraphView};
 
-/// Primary Obsidian-inspired MindVault workspace view.
+/// Primary Obsidian-inspired Orynthia workspace view.
 #[component]
 pub fn Home() -> Element {
     let mut state = use_context::<WorkspaceState>();
@@ -79,14 +82,14 @@ pub fn Home() -> Element {
                                 // Obsidian-style slim view header
                         div {
                             "data-print-hide": "true",
-                            class: "h-10 shrink-0 px-3.5 flex items-center justify-between text-xs select-none",
-                            div { class: "flex items-center gap-2 text-muted-foreground min-w-0",
-                                div { class: "flex items-center gap-0.5",
+                            class: "h-12 shrink-0 px-5 bg-background flex items-center justify-between text-xs select-none",
+                            div { class: "flex items-center gap-3 text-muted-foreground min-w-0",
+                                div { class: "flex items-center gap-1",
                                     button {
                                         r#type: "button",
                                         disabled: !can_go_prev,
                                         title: "Navigate back",
-                                        class: "h-7 w-7 rounded inline-flex items-center justify-center hover:bg-accent disabled:opacity-35 cursor-pointer disabled:cursor-default",
+                                        class: "h-8 w-8 rounded-lg inline-flex items-center justify-center hover:bg-muted/70 hover:text-foreground transition-colors disabled:opacity-30 cursor-pointer disabled:cursor-default",
                                         onclick: move |_| state.go_back(),
                                         ArrowLeftIcon { size: 16 }
                                     }
@@ -94,51 +97,69 @@ pub fn Home() -> Element {
                                         r#type: "button",
                                         disabled: !can_go_next,
                                         title: "Navigate forward",
-                                        class: "h-7 w-7 rounded inline-flex items-center justify-center hover:bg-accent disabled:opacity-35 cursor-pointer disabled:cursor-default",
+                                        class: "h-8 w-8 rounded-lg inline-flex items-center justify-center hover:bg-muted/70 hover:text-foreground transition-colors disabled:opacity-30 cursor-pointer disabled:cursor-default",
                                         onclick: move |_| state.go_forward(),
                                         ArrowRightIcon { size: 16 }
+                                    }
+                                }
+                                if let Some(folder_txt) = active_note
+                                    .as_ref()
+                                    .and_then(|p| p.parent())
+                                    .map(|p| p.to_string_lossy().replace('\\', "/"))
+                                    .filter(|s| !s.is_empty())
+                                {
+                                    Breadcrumb {
+                                        BreadcrumbList { class: "text-xs",
+                                            BreadcrumbItem {
+                                                BreadcrumbPage { class: "text-muted-foreground/80 truncate max-w-64 px-2 py-0.5 rounded-md bg-muted/40",
+                                                    "{folder_txt}"
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
 
                             if let Some(rel_path_for_menu) = active_note.clone() {
-                                div { class: "relative flex items-center gap-1 shrink-0",
-                                    Button {
-                                        variant: if mode == EditorMode::Hybrid { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
-                                        size: ButtonSize::Sm,
-                                        class: if mode == EditorMode::Hybrid { "h-7 w-7 p-0 text-primary" } else { "h-7 w-7 p-0 text-muted-foreground" },
-                                        title: "Live Preview (Reading / Hybrid)",
-                                        aria_label: "Live Preview",
-                                        onclick: move |_| {
-                                            state.commit_block_edit();
-                                            state.editor_mode.set(EditorMode::Hybrid);
-                                        },
-                                        BookOpenIcon { size: 15 }
-                                    }
-                                    if editable {
+                                div { class: "relative flex items-center gap-2 shrink-0",
+                                    div { class: "inline-flex items-center rounded-lg bg-muted/50 p-1 gap-1",
                                         Button {
-                                            variant: if mode == EditorMode::Split { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                                            variant: if mode == EditorMode::Hybrid { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
                                             size: ButtonSize::Sm,
-                                            class: if mode == EditorMode::Split { "h-7 w-7 p-0 text-primary" } else { "h-7 w-7 p-0 text-muted-foreground" },
-                                            title: "Split View (Source + Preview)",
-                                            aria_label: "Split View",
+                                            class: if mode == EditorMode::Hybrid { "h-7 w-8 p-0 rounded-md bg-background text-primary shadow-xs" } else { "h-7 w-8 p-0 rounded-md text-muted-foreground" },
+                                            title: "Live Preview (Reading / Hybrid)",
+                                            aria_label: "Live Preview",
                                             onclick: move |_| {
                                                 state.commit_block_edit();
-                                                state.editor_mode.set(EditorMode::Split);
+                                                state.editor_mode.set(EditorMode::Hybrid);
                                             },
-                                            ColumnsIcon { size: 15 }
+                                            BookOpenIcon { size: 15 }
                                         }
-                                        Button {
-                                            variant: if mode == EditorMode::Source { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
-                                            size: ButtonSize::Sm,
-                                            class: if mode == EditorMode::Source { "h-7 w-7 p-0 text-primary" } else { "h-7 w-7 p-0 text-muted-foreground" },
-                                            title: "Source Mode",
-                                            aria_label: "Source Mode",
-                                            onclick: move |_| {
-                                                state.commit_block_edit();
-                                                state.editor_mode.set(EditorMode::Source);
-                                            },
-                                            CodeIcon { size: 15 }
+                                        if editable {
+                                            Button {
+                                                variant: if mode == EditorMode::Split { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                                                size: ButtonSize::Sm,
+                                                class: if mode == EditorMode::Split { "h-7 w-7 p-0 rounded-md text-primary shadow-xs" } else { "h-7 w-7 p-0 rounded-md text-muted-foreground" },
+                                                title: "Split View (Source + Preview)",
+                                                aria_label: "Split View",
+                                                onclick: move |_| {
+                                                    state.commit_block_edit();
+                                                    state.editor_mode.set(EditorMode::Split);
+                                                },
+                                                ColumnsIcon { size: 15 }
+                                            }
+                                            Button {
+                                                variant: if mode == EditorMode::Source { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                                                size: ButtonSize::Sm,
+                                                class: if mode == EditorMode::Source { "h-7 w-7 p-0 rounded-md text-primary shadow-xs" } else { "h-7 w-7 p-0 rounded-md text-muted-foreground" },
+                                                title: "Source Mode",
+                                                aria_label: "Source Mode",
+                                                onclick: move |_| {
+                                                    state.commit_block_edit();
+                                                    state.editor_mode.set(EditorMode::Source);
+                                                },
+                                                CodeIcon { size: 15 }
+                                            }
                                         }
                                     }
                                     if editable && doc_kind == DocumentKind::Markdown {
@@ -154,19 +175,19 @@ pub fn Home() -> Element {
                                             let mut db_files: Vec<String> = Vec::new();
                                             let mut canvas_files: Vec<String> = Vec::new();
                                             fn collect_vault_links(
-                                                nodes: &[mindvault_core::VaultNode],
+                                                nodes: &[orynthia_core::VaultNode],
                                                 dbs: &mut Vec<String>,
                                                 canvases: &mut Vec<String>,
                                             ) {
                                                 for n in nodes {
                                                     match n {
-                                                        mindvault_core::VaultNode::Note { relative_path, kind: DocumentKind::Database, .. } if dbs.len() < 64 => {
+                                                        orynthia_core::VaultNode::Note { relative_path, kind: DocumentKind::Database, .. } if dbs.len() < 64 => {
                                                             dbs.push(relative_path.to_string_lossy().replace('\\', "/"));
                                                         }
-                                                        mindvault_core::VaultNode::Note { relative_path, kind: DocumentKind::Canvas, .. } if canvases.len() < 64 => {
+                                                        orynthia_core::VaultNode::Note { relative_path, kind: DocumentKind::Canvas, .. } if canvases.len() < 64 => {
                                                             canvases.push(relative_path.to_string_lossy().replace('\\', "/"));
                                                         }
-                                                        mindvault_core::VaultNode::Folder { children, .. } => collect_vault_links(children, dbs, canvases),
+                                                        orynthia_core::VaultNode::Folder { children, .. } => collect_vault_links(children, dbs, canvases),
                                                         _ => {}
                                                     }
                                                 }
@@ -253,7 +274,7 @@ pub fn Home() -> Element {
                                                             class: "text-xs",
                                                             onclick: move |_| {
                                                                 state.add_node_to_active_canvas(
-                                                                    mindvault_core::canvas::CanvasNodeKind::File {
+                                                                    orynthia_core::canvas::CanvasNodeKind::File {
                                                                         file: note_rel_canvas.clone(),
                                                                     },
                                                                     300.0,

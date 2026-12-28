@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
-use mindvault_core::document::parse_yaml_entries;
-use mindvault_core::{parse_inline_line, DocumentKind, InlineSpan};
+use orynthia_core::document::parse_yaml_entries;
+use orynthia_core::{parse_inline_line, DocumentKind, InlineSpan};
 
 use crate::state::{EditorMode, WebState};
 

@@ -14,8 +14,8 @@ path = "src/main.rs"
 [dependencies]
 dioxus = { workspace = true, features = ["router"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
-mindvault-core = { path = "../../crates/mindvault-core" }
-mindvault-storage = { path = "../../crates/mindvault-storage" }
+orynthia-core = { path = "../../crates/orynthia-core" }
+orynthia-storage = { path = "../../crates/orynthia-storage" }
 rfd = "0.17"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

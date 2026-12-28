@@ -3,33 +3,19 @@ use std::path::PathBuf;
 use dioxus::html::geometry::WheelDelta;
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
-use mindvault_core::{
+use orynthia_core::{
     edge_svg_path, smooth_svg_path, ArrowKind, CanvasDocument, CanvasEdge, CanvasNode,
     CanvasNodeKind, DocumentKind, EdgeSide, EdgeStyle, Rect, Vec2, VectorShape,
 };
-use ui::components::ui::overlay::{OverlayAlign, OverlaySide};
-use ui::components::ui::popover::{
-    Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger,
-};
 use ui::components::ui::badge::{Badge, BadgeVariant};
-use ui::components::ui::button::{button_class, Button, ButtonSize, ButtonVariant};
-use ui::components::ui::card::Card;
-use ui::components::ui::density::use_density;
-use ui::components::ui::dropdown::{
-    Dropdown, DropdownCheckboxItem, DropdownContent, DropdownGroup, DropdownItem, DropdownLabel,
-    DropdownSeparator, DropdownShortcut, DropdownTrigger,
-};
-use ui::components::ui::scroll_area::{
-    ScrollArea, ScrollAreaContent, ScrollAreaOrientation, ScrollAreaViewport,
-};
+use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};
 use ui::components::ui::separator::{Separator, SeparatorOrientation};
 use ui::components::ui::tabs::{Tabs, TabsContent, TabsList, TabsTrigger};
 use ui::components::ui::textarea::{Textarea, TextareaVariant};
 use ui::components::ui::toggle::{Toggle, ToggleSize, ToggleVariant};
-use ui::components::ui::tooltip::{Tooltip, TooltipContent, TooltipTrigger};
 use ui::icons::{
-    ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, CloseIcon, CopyIcon, GridIcon,
-    TrashIcon,
+    ArrowDownIcon, ArrowUpIcon, CloseIcon, CopyIcon, GridIcon, RedoIcon, TrashIcon, UndoIcon,
+    ZoomInIcon, ZoomOutIcon,
 };
 
 use super::canvas_cards::{NoteCardNode, SchemaCardNode};
@@ -860,6 +846,7 @@ pub fn CanvasView() -> Element {
     let mut last_shape_tool = use_signal(|| CanvasTool::Rect);
     let mut last_conn_tool = use_signal(|| CanvasTool::Arrow);
     let mut dev_mode = use_signal(|| false);
+    let mut open_tool_menu = use_signal(|| Option::<&'static str>::None);
     let mut node_scrolls = use_signal(std::collections::HashMap::<String, f64>::new);
     let mut space_panning = use_signal(|| false);
     let mut selected_nodes = use_signal(Vec::<String>::new);
@@ -1217,6 +1204,7 @@ pub fn CanvasView() -> Element {
                         tool.set(CanvasTool::Arrow);
                     }
                     Key::Escape => {
+                        open_tool_menu.set(None);
                         right_sheet.set(None);
                         selected_nodes.set(Vec::new());
                         selected_edge.set(None);
@@ -1267,7 +1255,7 @@ pub fn CanvasView() -> Element {
 
                 // Floating Top-Right Pill (Undo/Redo + Zoom + Fit + Snap + Grid + Export SVG)
                 div {
-                    class: "absolute top-3 right-3 z-20 flex items-center gap-0.5 rounded-xl border border-border/80 bg-card/90 px-1.5 py-1 shadow-md backdrop-blur text-xs",
+                    class: "absolute top-3.5 right-3.5 z-20 flex items-center gap-1.5 rounded-2xl bg-card/90 px-2.5 py-1.5 shadow-xl ring-1 ring-black/5 dark:ring-white/10 backdrop-blur-md text-xs",
                     onmousedown: move |e: MouseEvent| e.stop_propagation(),
                     Button {
                         variant: ButtonVariant::Ghost,
@@ -1284,7 +1272,7 @@ pub fn CanvasView() -> Element {
                                 sync_to_state();
                             }
                         },
-                        ArrowLeftIcon { size: 13 }
+                        UndoIcon { size: 14 }
                     }
                     Button {
                         variant: ButtonVariant::Ghost,
@@ -1301,7 +1289,7 @@ pub fn CanvasView() -> Element {
                                 sync_to_state();
                             }
                         },
-                        ArrowRightIcon { size: 13 }
+                        RedoIcon { size: 14 }
                     }
                     Separator { orientation: SeparatorOrientation::Vertical, class: "h-4 mx-0.5" }
                     Button {
@@ -1310,7 +1298,7 @@ pub fn CanvasView() -> Element {
                         title: "Zoom out",
                         class: "h-7 w-7 p-0",
                         onclick: move |_| zoom.set((zoom() - 0.15).clamp(0.25, 4.0)),
-                        "−"
+                        ZoomOutIcon { size: 14 }
                     }
                     Button {
                         variant: ButtonVariant::Ghost,
@@ -1329,7 +1317,7 @@ pub fn CanvasView() -> Element {
                         title: "Zoom in",
                         class: "h-7 w-7 p-0",
                         onclick: move |_| zoom.set((zoom() + 0.15).clamp(0.25, 4.0)),
-                        "+"
+                        ZoomInIcon { size: 14 }
                     }
                     Button {
                         variant: ButtonVariant::Ghost,
@@ -1938,6 +1926,7 @@ pub fn CanvasView() -> Element {
                             right_sheet.set(Some(RightClickSheet::Canvas { x: el.x, y: el.y }));
                         },
                         onmousedown: move |e: MouseEvent| {
+                            open_tool_menu.set(None);
                             let c = e.client_coordinates();
                             let el = e.element_coordinates();
                             let client_pt = Vec2::new(c.x, c.y);
@@ -3023,15 +3012,15 @@ pub fn CanvasView() -> Element {
                         let json_for_copy = live_json.clone();
                         rsx! {
                             div {
-                                class: "absolute top-14 right-3 bottom-16 w-84 z-25 rounded-xl border border-border/80 bg-card/95 shadow-2xl backdrop-blur flex flex-col overflow-hidden text-xs",
+                                class: "mv-panel-enter absolute top-16 right-3.5 bottom-20 w-84 z-25 rounded-2xl bg-card/95 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 backdrop-blur-md flex flex-col overflow-hidden text-xs",
                                 onmousedown: move |e: MouseEvent| e.stop_propagation(),
                                 Tabs {
                                     default_value: Some("json".to_string()),
                                     class: "flex-1 flex flex-col min-h-0",
-                                    div { class: "h-10 shrink-0 px-3 border-b border-border/60 flex items-center justify-between gap-2",
-                                        TabsList { class: "h-7 p-0.5",
-                                            TabsTrigger { value: "json".to_string(), class: "h-6 px-2.5 text-[11px]", "JSON" }
-                                            TabsTrigger { value: "svg".to_string(), class: "h-6 px-2.5 text-[11px]", "SVG" }
+                                    div { class: "h-11 shrink-0 px-4 bg-muted/25 flex items-center justify-between gap-2",
+                                        TabsList { class: "h-8 p-1 rounded-lg",
+                                            TabsTrigger { value: "json".to_string(), class: "h-6 px-3 text-[11px]", "JSON" }
+                                            TabsTrigger { value: "svg".to_string(), class: "h-6 px-3 text-[11px]", "SVG" }
                                         }
                                         div { class: "flex items-center gap-1",
                                             Button {
@@ -3075,13 +3064,13 @@ pub fn CanvasView() -> Element {
                                             }
                                         }
                                     }
-                                    TabsContent { value: "json".to_string(), class: "flex-1 flex flex-col min-h-0 p-2.5 gap-2",
-                                        div { class: "flex items-center justify-between text-[10px] text-muted-foreground",
+                                    TabsContent { value: "json".to_string(), class: "flex-1 flex flex-col min-h-0 p-4 gap-3",
+                                        div { class: "flex items-center justify-between text-[11px] text-muted-foreground",
                                             span { "Live editable Canvas JSON" }
                                             Button {
                                                 variant: ButtonVariant::Secondary,
                                                 size: ButtonSize::Xs,
-                                                class: "h-6 px-2 text-[10px]",
+                                                class: "h-7 px-2.5 text-[11px]",
                                                 onclick: move |_| {
                                                     WorkspaceState::copy_to_clipboard(&json_for_copy);
                                                     state.notify("Copied Canvas JSON");
@@ -3090,8 +3079,8 @@ pub fn CanvasView() -> Element {
                                             }
                                         }
                                         Textarea {
-                                            variant: TextareaVariant::Default,
-                                            class: "flex-1 w-full font-mono text-[11px] resize-none leading-relaxed",
+                                            variant: TextareaVariant::Soft,
+                                            class: "flex-1 w-full font-mono text-[11px] resize-none leading-relaxed p-3.5 rounded-xl",
                                             value: live_json,
                                             on_value_change: move |raw: String| {
                                                 if let Ok(parsed) = serde_json::from_str::<CanvasDocument>(&raw) {
@@ -3101,13 +3090,13 @@ pub fn CanvasView() -> Element {
                                             },
                                         }
                                     }
-                                    TabsContent { value: "svg".to_string(), class: "flex-1 flex flex-col min-h-0 p-2.5 gap-2",
-                                        div { class: "flex items-center justify-between text-[10px] text-muted-foreground",
+                                    TabsContent { value: "svg".to_string(), class: "flex-1 flex flex-col min-h-0 p-4 gap-3",
+                                        div { class: "flex items-center justify-between text-[11px] text-muted-foreground",
                                             span { "Generated Vector SVG" }
                                             Button {
                                                 variant: ButtonVariant::Secondary,
                                                 size: ButtonSize::Xs,
-                                                class: "h-6 px-2 text-[10px]",
+                                                class: "h-7 px-2.5 text-[11px]",
                                                 onclick: move |_| {
                                                     WorkspaceState::copy_to_clipboard(&svg_for_copy);
                                                     state.notify("Copied SVG to clipboard");
@@ -3116,8 +3105,8 @@ pub fn CanvasView() -> Element {
                                             }
                                         }
                                         Textarea {
-                                            variant: TextareaVariant::Default,
-                                            class: "flex-1 w-full font-mono text-[11px] resize-none leading-relaxed",
+                                            variant: TextareaVariant::Soft,
+                                            class: "flex-1 w-full font-mono text-[11px] resize-none leading-relaxed p-3.5 rounded-xl",
                                             value: live_svg,
                                         }
                                     }
@@ -3177,16 +3166,16 @@ pub fn CanvasView() -> Element {
                                 rsx! {
                                     div {
                                         style: "position: fixed; left: {sx}px; top: {sy}px; transform: translate(8px, 8px);",
-                                        class: "z-50 w-72 rounded-lg border border-border bg-popover/95 p-3 shadow-2xl backdrop-blur space-y-3 text-xs",
+                                        class: "z-50 w-72 rounded-2xl bg-popover/95 p-4 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 backdrop-blur-md space-y-3 text-xs",
                                         onmousedown: move |e: MouseEvent| e.stop_propagation(),
 
-                                        div { class: "flex items-center justify-between pb-1.5 border-b border-border/60",
+                                        div { class: "flex items-center justify-between pb-2",
                                             span { class: "font-semibold text-foreground", "Edit Shape" }
-                                            div { class: "flex items-center gap-0.5",
+                                            div { class: "flex items-center gap-1",
                                                 button {
                                                     r#type: "button",
                                                     title: "Bring to Front (])",
-                                                    class: "h-6 w-6 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground",
+                                                    class: "h-7 w-7 rounded-lg inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground transition-colors",
                                                     onclick: move |_| {
                                                         let mut d = doc.write();
                                                         if let Some(pos) = d.nodes.iter().position(|n| n.id == sid_front) {
@@ -3527,10 +3516,10 @@ pub fn CanvasView() -> Element {
                                 rsx! {
                                     div {
                                         style: "position: fixed; left: {sx}px; top: {sy}px; transform: translate(8px, 8px);",
-                                        class: "z-50 w-60 rounded-lg border border-border bg-popover/95 p-3 shadow-2xl backdrop-blur space-y-2.5 text-xs",
+                                        class: "z-50 w-60 rounded-2xl bg-popover/95 p-4 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 backdrop-blur-md space-y-2.5 text-xs",
                                         onmousedown: move |e: MouseEvent| e.stop_propagation(),
 
-                                        div { class: "flex items-center justify-between pb-1.5 border-b border-border/60",
+                                        div { class: "flex items-center justify-between pb-2",
                                             span { class: "font-semibold text-foreground", "Edit Connector" }
                                             button {
                                                 r#type: "button",
@@ -3696,7 +3685,7 @@ pub fn CanvasView() -> Element {
                         RightClickSheet::Canvas { x: sx, y: sy } => rsx! {
                             div {
                                 style: "position: fixed; left: {sx}px; top: {sy}px; transform: translate(8px, 8px);",
-                                class: "z-50 w-56 rounded-lg border border-border bg-popover/95 p-3 shadow-2xl backdrop-blur space-y-2.5 text-xs",
+                                class: "z-50 w-56 rounded-2xl bg-popover/95 p-4 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 backdrop-blur-md space-y-2.5 text-xs",
                                 onmousedown: move |e: MouseEvent| e.stop_propagation(),
 
                                 div { class: "flex items-center justify-between pb-1.5 border-b border-border/60",
@@ -3758,11 +3747,11 @@ pub fn CanvasView() -> Element {
                             if editing_node().is_none() && right_sheet().is_none() {
                                 div { class: "pointer-events-none absolute bottom-20 inset-x-0 z-30 flex justify-center",
                                     div {
-                                        class: "pointer-events-auto flex items-center gap-1 rounded-xl border border-border/80 bg-card px-2 py-1 shadow-2xl text-xs",
+                                        class: "pointer-events-auto flex items-center gap-1.5 rounded-2xl bg-card/95 px-2.5 py-1.5 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 backdrop-blur-md text-xs",
                                         onmousedown: move |e: MouseEvent| e.stop_propagation(),
 
                                     // Style Popover (Fill + Border Width + Opacity)
-                                    Popover {
+                                    div { class: "relative",
                                         {
                                             let preview_col = doc
                                                 .read()
@@ -3775,30 +3764,35 @@ pub fn CanvasView() -> Element {
                                             let sel_clear = sel_list.clone();
                                             let sel_bw = sel_list.clone();
                                             let sel_op = sel_list.clone();
+                                            let style_open = open_tool_menu() == Some("style");
                                             rsx! {
-                                                PopoverTrigger {
-                                                    class: "h-7 px-2 rounded-lg inline-flex items-center gap-1.5 text-xs font-medium text-foreground/90 hover:bg-accent cursor-pointer",
+                                                button {
+                                                    r#type: "button",
+                                                    class: if style_open {
+                                                        "h-7 px-2.5 rounded-lg inline-flex items-center gap-1.5 text-xs font-medium bg-primary/15 text-primary cursor-pointer transition-colors"
+                                                    } else {
+                                                        "h-7 px-2.5 rounded-lg inline-flex items-center gap-1.5 text-xs font-medium text-foreground/90 hover:bg-accent cursor-pointer transition-colors"
+                                                    },
+                                                    onclick: move |_| {
+                                                        open_tool_menu.set(if style_open { None } else { Some("style") });
+                                                    },
                                                     span {
                                                         style: "background-color: {preview_col};",
-                                                        class: "h-3.5 w-3.5 rounded-full border border-border shrink-0",
+                                                        class: "h-3.5 w-3.5 rounded-full ring-1 ring-black/15 dark:ring-white/20 shrink-0",
                                                     }
                                                     "Style"
                                                 }
-                                                PopoverContent {
-                                                    side: OverlaySide::Top,
-                                                    align: OverlayAlign::Start,
-                                                    side_offset: 10,
-                                                    class: "w-56 p-3 space-y-3",
-                                                    PopoverHeader {
-                                                        PopoverTitle { class: "text-xs", "Appearance" }
-                                                    }
+                                                if style_open {
+                                                    div {
+                                                        class: "mv-panel-enter absolute bottom-full mb-3 left-0 z-50 w-60 rounded-2xl bg-popover/95 backdrop-blur-md p-3.5 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 space-y-3 text-xs",
+                                                        div { class: "text-xs font-semibold text-foreground", "Appearance" }
                                                     div { class: "space-y-1.5",
                                                         div { class: "flex items-center justify-between text-[11px] text-muted-foreground",
                                                             span { "Fill" }
                                                             Button {
                                                                 variant: ButtonVariant::Ghost,
                                                                 size: ButtonSize::Xs,
-                                                                class: "h-5 px-1.5 text-[10px]",
+                                                                class: "h-6 px-2 text-[10px]",
                                                                 onclick: move |_| {
                                                                     push_history();
                                                                     let mut d = doc.write();
@@ -3822,7 +3816,7 @@ pub fn CanvasView() -> Element {
                                                                             r#type: "button",
                                                                             title: "Color {sw}",
                                                                             style: "background-color: {sw};",
-                                                                            class: "h-5 w-5 rounded-full border border-border hover:scale-110 transition-transform cursor-pointer",
+                                                                            class: "h-5 w-5 rounded-full ring-1 ring-black/15 dark:ring-white/20 hover:scale-110 transition-transform cursor-pointer",
                                                                             onclick: move |_| {
                                                                                 push_history();
                                                                                 let mut d = doc.write();
@@ -3844,7 +3838,7 @@ pub fn CanvasView() -> Element {
                                                             }
                                                         }
                                                     }
-                                                    Separator {}
+                                                    div { class: "h-px bg-border/40" }
                                                     div { class: "space-y-1.5",
                                                         span { class: "text-[11px] text-muted-foreground", "Stroke Width" }
                                                         div { class: "grid grid-cols-3 gap-1",
@@ -4000,7 +3994,7 @@ pub fn CanvasView() -> Element {
                                                                                 for node in &mut d.nodes {
                                                                                     if sel_sim.contains(&node.id) {
                                                                                         if let CanvasNodeKind::Path { ref mut points, .. } = node.kind {
-                                                                                            *points = mindvault_core::canvas::simplify_polyline(points, 0.025);
+                                                                                            *points = orynthia_core::canvas::simplify_polyline(points, 0.025);
                                                                                         }
                                                                                     }
                                                                                 }
@@ -4056,72 +4050,91 @@ pub fn CanvasView() -> Element {
                                                             }
                                                         }
                                                     }
+                                                    }
                                                 }
                                             }
                                         }
                                     }
 
-                                    // Align Dropdown (when 2+ nodes are selected)
+                                    // Align Menu (when 2+ nodes are selected)
                                     if sel_count >= 2 {
-                                        Separator { orientation: SeparatorOrientation::Vertical, class: "h-4 mx-0.5" }
-                                        Dropdown {
-                                            DropdownTrigger {
-                                                class: "h-7 px-2 rounded-lg inline-flex items-center gap-1 text-xs font-medium text-foreground/90 hover:bg-accent cursor-pointer",
-                                                "Align"
-                                                svg {
-                                                    style: "width: 8px; height: 8px;",
-                                                    view_box: "0 0 10 10",
-                                                    fill: "none",
-                                                    stroke: "currentColor",
-                                                    stroke_width: "1.5",
-                                                    stroke_linecap: "round",
-                                                    stroke_linejoin: "round",
-                                                    polyline { points: "2,3.5 5,6.5 8,3.5" }
-                                                }
-                                            }
-                                            DropdownContent {
-                                                side: OverlaySide::Top,
-                                                align: OverlayAlign::Center,
-                                                side_offset: 10,
-                                                class: "min-w-40",
-                                                for (axis, tip) in [
-                                                    (AlignAxis::Left, "Align Left"),
-                                                    (AlignAxis::CenterH, "Align Center"),
-                                                    (AlignAxis::Right, "Align Right"),
-                                                    (AlignAxis::Top, "Align Top"),
-                                                    (AlignAxis::CenterV, "Align Middle"),
-                                                    (AlignAxis::Bottom, "Align Bottom"),
-                                                ] {
-                                                    {
-                                                        let sel_a = sel_list.clone();
-                                                        rsx! {
-                                                            DropdownItem {
-                                                                onclick: move |_| {
-                                                                    push_history();
-                                                                    align_selected_nodes(&mut doc.write(), &sel_a, axis);
-                                                                    sync_to_state();
-                                                                },
-                                                                "{tip}"
-                                                            }
+                                        div { class: "w-px h-4 bg-border/40 mx-0.5" }
+                                        div { class: "relative",
+                                            {
+                                                let align_open = open_tool_menu() == Some("align");
+                                                rsx! {
+                                                    button {
+                                                        r#type: "button",
+                                                        class: if align_open {
+                                                            "h-7 px-2.5 rounded-lg inline-flex items-center gap-1 text-xs font-medium bg-primary/15 text-primary cursor-pointer transition-colors"
+                                                        } else {
+                                                            "h-7 px-2.5 rounded-lg inline-flex items-center gap-1 text-xs font-medium text-foreground/90 hover:bg-accent cursor-pointer transition-colors"
+                                                        },
+                                                        onclick: move |_| {
+                                                            open_tool_menu.set(if align_open { None } else { Some("align") });
+                                                        },
+                                                        "Align"
+                                                        svg {
+                                                            style: "width: 8px; height: 8px;",
+                                                            view_box: "0 0 10 10",
+                                                            fill: "none",
+                                                            stroke: "currentColor",
+                                                            stroke_width: "1.5",
+                                                            stroke_linecap: "round",
+                                                            stroke_linejoin: "round",
+                                                            polyline { points: "2,3.5 5,6.5 8,3.5" }
                                                         }
                                                     }
-                                                }
-                                                if sel_count >= 3 {
-                                                    DropdownSeparator {}
-                                                    for (d_axis, d_tip) in [
-                                                        (DistributeAxis::Horizontal, "Distribute Horizontally"),
-                                                        (DistributeAxis::Vertical, "Distribute Vertically"),
-                                                    ] {
-                                                        {
-                                                            let sel_dist = sel_list.clone();
-                                                            rsx! {
-                                                                DropdownItem {
-                                                                    onclick: move |_| {
-                                                                        push_history();
-                                                                        distribute_selected_nodes(&mut doc.write(), &sel_dist, d_axis);
-                                                                        sync_to_state();
-                                                                    },
-                                                                    "{d_tip}"
+                                                    if align_open {
+                                                        div {
+                                                            class: "mv-panel-enter absolute bottom-full mb-3 left-1/2 -translate-x-1/2 z-50 w-44 rounded-2xl bg-popover/95 backdrop-blur-md p-1.5 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 space-y-0.5 text-xs",
+                                                            for (axis, tip) in [
+                                                                (AlignAxis::Left, "Align Left"),
+                                                                (AlignAxis::CenterH, "Align Center"),
+                                                                (AlignAxis::Right, "Align Right"),
+                                                                (AlignAxis::Top, "Align Top"),
+                                                                (AlignAxis::CenterV, "Align Middle"),
+                                                                (AlignAxis::Bottom, "Align Bottom"),
+                                                            ] {
+                                                                {
+                                                                    let sel_a = sel_list.clone();
+                                                                    rsx! {
+                                                                        button {
+                                                                            r#type: "button",
+                                                                            class: "w-full flex items-center rounded-xl px-2.5 py-2 text-left text-foreground hover:bg-accent cursor-pointer transition-colors",
+                                                                            onclick: move |_| {
+                                                                                open_tool_menu.set(None);
+                                                                                push_history();
+                                                                                align_selected_nodes(&mut doc.write(), &sel_a, axis);
+                                                                                sync_to_state();
+                                                                            },
+                                                                            "{tip}"
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                            if sel_count >= 3 {
+                                                                div { class: "my-1 h-px bg-border/40" }
+                                                                for (d_axis, d_tip) in [
+                                                                    (DistributeAxis::Horizontal, "Distribute Horizontally"),
+                                                                    (DistributeAxis::Vertical, "Distribute Vertically"),
+                                                                ] {
+                                                                    {
+                                                                        let sel_dist = sel_list.clone();
+                                                                        rsx! {
+                                                                            button {
+                                                                                r#type: "button",
+                                                                                class: "w-full flex items-center rounded-xl px-2.5 py-2 text-left text-foreground hover:bg-accent cursor-pointer transition-colors",
+                                                                                onclick: move |_| {
+                                                                                    open_tool_menu.set(None);
+                                                                                    push_history();
+                                                                                    distribute_selected_nodes(&mut doc.write(), &sel_dist, d_axis);
+                                                                                    sync_to_state();
+                                                                                },
+                                                                                "{d_tip}"
+                                                                            }
+                                                                        }
+                                                                    }
                                                                 }
                                                             }
                                                         }
@@ -4247,6 +4260,7 @@ pub fn CanvasView() -> Element {
                             let active_draw = if draw_active { current_tool } else { last_conn_tool() };
                             let is_dev = dev_mode();
                             let mut select_tool = move |next_tool: CanvasTool| {
+                                open_tool_menu.set(None);
                                 if let Some(eid) = editing_node() {
                                     push_history();
                                     if let Some(n) = doc.write().node_by_id_mut(&eid) {
@@ -4260,428 +4274,460 @@ pub fn CanvasView() -> Element {
                                 tool.set(next_tool);
                             };
 
-                            let density = use_density();
-                            let link_trigger_cls = button_class(
-                                ButtonVariant::Ghost,
-                                ButtonSize::IconSm,
-                                density,
-                                "h-8 w-8 p-0 rounded-xl text-muted-foreground hover:text-foreground",
-                            );
+                            let cur_menu = open_tool_menu();
+                            let mut note_files: Vec<String> = Vec::new();
+                            fn collect_md(nodes: &[orynthia_core::VaultNode], out: &mut Vec<String>) {
+                                for n in nodes {
+                                    if out.len() >= 64 { return; }
+                                    match n {
+                                        orynthia_core::VaultNode::Note { relative_path, kind: orynthia_core::DocumentKind::Markdown, .. } => {
+                                            out.push(relative_path.to_string_lossy().replace('\\', "/"));
+                                        }
+                                        orynthia_core::VaultNode::Folder { children, .. } => collect_md(children, out),
+                                        _ => {}
+                                    }
+                                }
+                            }
+                            collect_md(&(state.vault_tree)(), &mut note_files);
+                            note_files.sort();
+
+                            let mut db_files: Vec<String> = Vec::new();
+                            fn collect_db(nodes: &[orynthia_core::VaultNode], out: &mut Vec<String>) {
+                                for n in nodes {
+                                    if out.len() >= 64 { return; }
+                                    match n {
+                                        orynthia_core::VaultNode::Note { relative_path, kind: orynthia_core::DocumentKind::Database, .. } => {
+                                            out.push(relative_path.to_string_lossy().replace('\\', "/"));
+                                        }
+                                        orynthia_core::VaultNode::Folder { children, .. } => collect_db(children, out),
+                                        _ => {}
+                                    }
+                                }
+                            }
+                            collect_db(&(state.vault_tree)(), &mut db_files);
+                            db_files.sort();
+                            let active_schema = (state.db_schema)();
+
                             rsx! {
                                 div { class: "pointer-events-none absolute bottom-4 inset-x-0 z-30 flex justify-center",
                                     div {
                                         class: "pointer-events-auto",
                                         onmousedown: move |e: MouseEvent| e.stop_propagation(),
-                                        Card {
-                                            class: "flex flex-row items-center gap-1 rounded-2xl px-2 py-1.5 shadow-2xl",
-                                    // 1. Move / Pan Slot (unified split pill: shadcn Button + Dropdown)
-                                    div {
-                                        class: if move_active {
-                                            "flex items-center rounded-xl bg-primary/15 p-0.5"
-                                        } else {
-                                            "flex items-center rounded-xl hover:bg-muted/50 p-0.5 transition-colors"
-                                        },
-                                        Button {
-                                            variant: if move_active { ButtonVariant::Primary } else { ButtonVariant::Ghost },
-                                            size: ButtonSize::Sm,
-                                            title: if active_move == CanvasTool::Pan { "Hand / Pan (H)" } else { "Move / Select (V)" },
-                                            class: if move_active {
-                                                "h-8 w-8 p-0 rounded-lg shadow-sm"
-                                            } else {
-                                                "h-8 w-8 p-0 rounded-lg text-muted-foreground hover:text-foreground"
-                                            },
-                                            onclick: move |_| select_tool(active_move),
-                                            ToolIcon { tool: active_move }
-                                        }
-                                        Dropdown {
-                                            DropdownTrigger {
-                                                title: "Move & Hand tools",
-                                                class: "h-8 w-4 p-0 rounded-md inline-flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer",
-                                                svg {
-                                                    style: "width: 9px; height: 9px;",
-                                                    view_box: "0 0 10 10",
-                                                    fill: "none",
-                                                    stroke: "currentColor",
-                                                    stroke_width: "1.5",
-                                                    stroke_linecap: "round",
-                                                    stroke_linejoin: "round",
-                                                    polyline { points: "2,3.5 5,6.5 8,3.5" }
-                                                }
-                                            }
-                                            DropdownContent {
-                                                side: OverlaySide::Top,
-                                                align: OverlayAlign::Start,
-                                                side_offset: 10,
-                                                class: "min-w-40",
-                                                for (mt, mname, mkey) in [
-                                                    (CanvasTool::Select, "Move", "v"),
-                                                    (CanvasTool::Pan, "Hand tool", "h"),
-                                                ] {
-                                                    DropdownCheckboxItem {
-                                                        checked: current_tool == mt,
-                                                        onclick: move |_| select_tool(mt),
-                                                        span { class: "flex items-center gap-2",
-                                                            ToolIcon { tool: mt }
-                                                            "{mname}"
-                                                        }
-                                                        DropdownShortcut { "{mkey}" }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
+                                        div {
+                                            class: "flex flex-row items-center gap-1.5 rounded-2xl bg-card/95 text-card-foreground px-3 py-2 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 backdrop-blur-md",
 
-                                    // 2. Frame / Section Slot (unified split pill: shadcn Button + Dropdown)
-                                    div {
-                                        class: if frame_active {
-                                            "flex items-center rounded-xl bg-primary/15 p-0.5"
-                                        } else {
-                                            "flex items-center rounded-xl hover:bg-muted/50 p-0.5 transition-colors"
-                                        },
-                                        Button {
-                                            variant: if frame_active { ButtonVariant::Primary } else { ButtonVariant::Ghost },
-                                            size: ButtonSize::Sm,
-                                            title: if active_frame == CanvasTool::Section { "Section (shift+s)" } else { "Frame (f)" },
-                                            class: if frame_active {
-                                                "h-8 w-8 p-0 rounded-lg shadow-sm"
-                                            } else {
-                                                "h-8 w-8 p-0 rounded-lg text-muted-foreground hover:text-foreground"
-                                            },
-                                            onclick: move |_| select_tool(active_frame),
-                                            ToolIcon { tool: active_frame }
-                                        }
-                                        Dropdown {
-                                            DropdownTrigger {
-                                                title: "Frame & Section tools",
-                                                class: "h-8 w-4 p-0 rounded-md inline-flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer",
-                                                svg {
-                                                    style: "width: 9px; height: 9px;",
-                                                    view_box: "0 0 10 10",
-                                                    fill: "none",
-                                                    stroke: "currentColor",
-                                                    stroke_width: "1.5",
-                                                    stroke_linecap: "round",
-                                                    stroke_linejoin: "round",
-                                                    polyline { points: "2,3.5 5,6.5 8,3.5" }
-                                                }
-                                            }
-                                            DropdownContent {
-                                                side: OverlaySide::Top,
-                                                align: OverlayAlign::Start,
-                                                side_offset: 10,
-                                                class: "min-w-44",
-                                                for (ft, fname, fkey) in [
-                                                    (CanvasTool::Frame, "Frame", "f"),
-                                                    (CanvasTool::Section, "Section", "shift+s"),
-                                                ] {
-                                                    DropdownCheckboxItem {
-                                                        checked: current_tool == ft || (!frame_active && last_frame_tool() == ft),
-                                                        onclick: move |_| {
-                                                            last_frame_tool.set(ft);
-                                                            select_tool(ft);
-                                                        },
-                                                        span { class: "flex items-center gap-2",
-                                                            ToolIcon { tool: ft }
-                                                            "{fname}"
-                                                        }
-                                                        DropdownShortcut { "{fkey}" }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    // 3. Shapes Slot (unified split pill: shadcn Button + Dropdown)
-                                    div {
-                                        class: if shape_active {
-                                            "flex items-center rounded-xl bg-primary/15 p-0.5"
-                                        } else {
-                                            "flex items-center rounded-xl hover:bg-muted/50 p-0.5 transition-colors"
-                                        },
-                                        Button {
-                                            variant: if shape_active { ButtonVariant::Primary } else { ButtonVariant::Ghost },
-                                            size: ButtonSize::Sm,
-                                            title: "Shapes",
-                                            class: if shape_active {
-                                                "h-8 w-8 p-0 rounded-lg shadow-sm"
-                                            } else {
-                                                "h-8 w-8 p-0 rounded-lg text-muted-foreground hover:text-foreground"
-                                            },
-                                            onclick: move |_| select_tool(active_shape),
-                                            ToolIcon { tool: active_shape }
-                                        }
-                                        Dropdown {
-                                            DropdownTrigger {
-                                                title: "Shape & Image tools",
-                                                class: "h-8 w-4 p-0 rounded-md inline-flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer",
-                                                svg {
-                                                    style: "width: 9px; height: 9px;",
-                                                    view_box: "0 0 10 10",
-                                                    fill: "none",
-                                                    stroke: "currentColor",
-                                                    stroke_width: "1.5",
-                                                    stroke_linecap: "round",
-                                                    stroke_linejoin: "round",
-                                                    polyline { points: "2,3.5 5,6.5 8,3.5" }
-                                                }
-                                            }
-                                            DropdownContent {
-                                                side: OverlaySide::Top,
-                                                align: OverlayAlign::Center,
-                                                side_offset: 10,
-                                                class: "min-w-48",
-                                                for (st, name, key_hint) in [
-                                                    (CanvasTool::Rect, "Rectangle", "r"),
-                                                    (CanvasTool::RoundedRect, "Card", ""),
-                                                    (CanvasTool::Ellipse, "Ellipse", "o"),
-                                                    (CanvasTool::Diamond, "Diamond", ""),
-                                                    (CanvasTool::Hexagon, "Hexagon", ""),
-                                                    (CanvasTool::Triangle, "Triangle", ""),
-                                                    (CanvasTool::Star, "Star", ""),
-                                                    (CanvasTool::Pill, "Pill", ""),
-                                                ] {
-                                                    DropdownCheckboxItem {
-                                                        checked: current_tool == st,
-                                                        onclick: move |_| {
-                                                            last_shape_tool.set(st);
-                                                            select_tool(st);
-                                                        },
-                                                        span { class: "flex items-center gap-2",
-                                                            ToolIcon { tool: st }
-                                                            "{name}"
-                                                        }
-                                                        if !key_hint.is_empty() {
-                                                            DropdownShortcut { "{key_hint}" }
-                                                        }
-                                                    }
-                                                }
-                                                DropdownSeparator {}
-                                                DropdownItem {
-                                                    onclick: move |_| {
-                                                        if let Some(src) = pick_image_data_uri() {
-                                                            let z = zoom().max(0.25);
-                                                            let p = pan();
-                                                            let wx = (-p.x + 220.0) / z;
-                                                            let wy = (-p.y + 140.0) / z;
-                                                            push_history();
-                                                            let id = next_id("img");
-                                                            doc.write().nodes.push(CanvasNode::new(
-                                                                id.clone(),
-                                                                CanvasNodeKind::Image { src },
-                                                                wx,
-                                                                wy,
-                                                                260.0,
-                                                                180.0,
-                                                            ));
-                                                            selected_nodes.set(vec![id]);
-                                                            selected_edge.set(None);
-                                                            select_tool(CanvasTool::Select);
-                                                            sync_to_state();
-                                                        }
-                                                    },
-                                                    span { class: "flex items-center gap-2",
-                                                        svg {
-                                                            style: "width: 15px; height: 15px;",
-                                                            view_box: "0 0 16 16",
-                                                            fill: "none",
-                                                            stroke: "currentColor",
-                                                            stroke_width: "1.5",
-                                                            stroke_linecap: "round",
-                                                            stroke_linejoin: "round",
-                                                            rect { x: "2.2", y: "2.6", width: "11.6", height: "10.8", rx: "2" }
-                                                            circle { cx: "5.8", cy: "6.2", r: "1" }
-                                                            path { d: "M2.6 11.4l3.2-3 2.4 2.2 2-1.8 3.2 2.6" }
-                                                        }
-                                                        "Place image..."
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    // 4. Pen / Connectors Slot (unified split pill: shadcn Button + Dropdown)
-                                    div {
-                                        class: if draw_active {
-                                            "flex items-center rounded-xl bg-primary/15 p-0.5"
-                                        } else {
-                                            "flex items-center rounded-xl hover:bg-muted/50 p-0.5 transition-colors"
-                                        },
-                                        Button {
-                                            variant: if draw_active { ButtonVariant::Primary } else { ButtonVariant::Ghost },
-                                            size: ButtonSize::Sm,
-                                            title: "Pen & Connectors",
-                                            class: if draw_active {
-                                                "h-8 w-8 p-0 rounded-lg shadow-sm"
-                                            } else {
-                                                "h-8 w-8 p-0 rounded-lg text-muted-foreground hover:text-foreground"
-                                            },
-                                            onclick: move |_| select_tool(active_draw),
-                                            ToolIcon { tool: active_draw }
-                                        }
-                                        Dropdown {
-                                            DropdownTrigger {
-                                                title: "Pen & Connector tools",
-                                                class: "h-8 w-4 p-0 rounded-md inline-flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer",
-                                                svg {
-                                                    style: "width: 9px; height: 9px;",
-                                                    view_box: "0 0 10 10",
-                                                    fill: "none",
-                                                    stroke: "currentColor",
-                                                    stroke_width: "1.5",
-                                                    stroke_linecap: "round",
-                                                    stroke_linejoin: "round",
-                                                    polyline { points: "2,3.5 5,6.5 8,3.5" }
-                                                }
-                                            }
-                                            DropdownContent {
-                                                side: OverlaySide::Top,
-                                                align: OverlayAlign::Center,
-                                                side_offset: 10,
-                                                class: "min-w-40",
-                                                for (ct, cname, key_hint) in [
-                                                    (CanvasTool::Pen, "Pencil", "p"),
-                                                    (CanvasTool::Arrow, "Arrow", "a"),
-                                                    (CanvasTool::Line, "Line", "l"),
-                                                ] {
-                                                    DropdownCheckboxItem {
-                                                        checked: current_tool == ct,
-                                                        onclick: move |_| {
-                                                            last_conn_tool.set(ct);
-                                                            select_tool(ct);
-                                                        },
-                                                        span { class: "flex items-center gap-2",
-                                                            ToolIcon { tool: ct }
-                                                            "{cname}"
-                                                        }
-                                                        DropdownShortcut { "{key_hint}" }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    // 5. Text (T)
-                                    Button {
-                                        variant: if current_tool == CanvasTool::Text { ButtonVariant::Primary } else { ButtonVariant::Ghost },
-                                        size: ButtonSize::Sm,
-                                        title: "Text (t)",
-                                        class: if current_tool == CanvasTool::Text {
-                                            "h-9 w-9 p-0 rounded-xl shadow-sm"
-                                        } else {
-                                            "h-9 w-9 p-0 rounded-xl text-muted-foreground hover:text-foreground"
-                                        },
-                                        onclick: move |_| select_tool(CanvasTool::Text),
-                                        ToolIcon { tool: CanvasTool::Text }
-                                    }
-
-                                    // 6. Code Block {} (C)
-                                    Button {
-                                        variant: if current_tool == CanvasTool::Code { ButtonVariant::Primary } else { ButtonVariant::Ghost },
-                                        size: ButtonSize::Sm,
-                                        title: "Code Block (C)",
-                                        class: if current_tool == CanvasTool::Code {
-                                            "h-9 w-9 p-0 rounded-xl shadow-sm"
-                                        } else {
-                                            "h-9 w-9 p-0 rounded-xl text-muted-foreground hover:text-foreground"
-                                        },
-                                        onclick: move |_| select_tool(CanvasTool::Code),
-                                        ToolIcon { tool: CanvasTool::Code }
-                                    }
-
-                                    Separator { orientation: SeparatorOrientation::Vertical, class: "h-5 mx-1" }
-
-                                    // 7. Link Vault Note onto Canvas (shadcn Dropdown + custom SVG icon)
-                                    {
-                                        let mut note_files: Vec<String> = Vec::new();
-                                        fn collect_md(nodes: &[mindvault_core::VaultNode], out: &mut Vec<String>) {
-                                            for n in nodes {
-                                                if out.len() >= 64 { return; }
-                                                match n {
-                                                    mindvault_core::VaultNode::Note { relative_path, kind: mindvault_core::DocumentKind::Markdown, .. } => {
-                                                        out.push(relative_path.to_string_lossy().replace('\\', "/"));
-                                                    }
-                                                    mindvault_core::VaultNode::Folder { children, .. } => collect_md(children, out),
-                                                    _ => {}
-                                                }
-                                            }
-                                        }
-                                        collect_md(&(state.vault_tree)(), &mut note_files);
-                                        note_files.sort();
-                                        rsx! {
-                                            Dropdown {
-                                                Tooltip { delay_ms: 250,
-                                                    TooltipTrigger {
-                                                        DropdownTrigger {
-                                                            class: link_trigger_cls.clone(),
-                                                            svg {
-                                                                style: "width: 17px; height: 17px;",
-                                                                view_box: "0 0 16 16",
-                                                                fill: "none",
-                                                                stroke: "currentColor",
-                                                                stroke_width: "1.5",
-                                                                stroke_linecap: "round",
-                                                                stroke_linejoin: "round",
-                                                                path { d: "M4 2.2h5.2L12.8 5.8v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3.2a1 1 0 0 1 1-1z" }
-                                                                polyline { points: "9,2.2 9,6 12.8,6" }
-                                                                line { x1: "5.5", y1: "8.8", x2: "10.5", y2: "8.8" }
-                                                                line { x1: "5.5", y1: "11.3", x2: "8.8", y2: "11.3" }
-                                                            }
-                                                        }
-                                                    }
-                                                    TooltipContent {
-                                                        side: OverlaySide::Top,
-                                                        side_offset: 8,
-                                                        class: "px-2 py-1 text-[11px] bg-popover text-popover-foreground border border-border shadow-md whitespace-nowrap",
-                                                        "Link Vault Note"
-                                                    }
-                                                }
-                                                DropdownContent {
-                                                    side: OverlaySide::Top,
-                                                    align: OverlayAlign::Center,
-                                                    side_offset: 10,
-                                                    class: "min-w-60 p-1",
-                                                    DropdownLabel { "Link Vault Note" }
-                                                    DropdownSeparator {}
-                                                    if note_files.is_empty() {
-                                                        div { class: "px-2.5 py-2 text-xs text-muted-foreground",
-                                                            "No notes in vault"
-                                                        }
+                                            // 1. Move / Hand Split Pill
+                                            div {
+                                                class: if move_active {
+                                                    "relative flex items-center rounded-xl bg-primary/15 p-0.5"
+                                                } else {
+                                                    "relative flex items-center rounded-xl hover:bg-muted/50 p-0.5 transition-colors"
+                                                },
+                                                button {
+                                                    r#type: "button",
+                                                    title: if active_move == CanvasTool::Pan { "Hand / Pan (H)" } else { "Move / Select (V)" },
+                                                    class: if move_active {
+                                                        "h-8 w-8 rounded-lg inline-flex items-center justify-center bg-primary text-primary-foreground shadow-sm cursor-pointer transition-all"
                                                     } else {
-                                                        ScrollArea { orientation: ScrollAreaOrientation::Vertical, class: "max-h-60",
-                                                            ScrollAreaViewport {
-                                                                ScrollAreaContent {
-                                                                    DropdownGroup { class: "p-0",
-                                                                        for nf in note_files {
-                                                                            {
-                                                                                let nf_click = nf.clone();
-                                                                                rsx! {
-                                                                                    DropdownItem {
-                                                                                        class: "justify-between gap-2 text-xs",
-                                                                                        onclick: move |_| {
-                                                                                            let z = zoom().max(0.25);
-                                                                                            let p = pan();
-                                                                                            let idx_n = (doc.read().nodes.len() % 4) as f64;
-                                                                                            let wx = (-p.x + 240.0) / z + idx_n * 28.0;
-                                                                                            let wy = (-p.y + 160.0) / z + idx_n * 28.0;
-                                                                                            push_history();
-                                                                                            let id = next_id("note");
-                                                                                            doc.write().nodes.push(CanvasNode::new(
-                                                                                                id.clone(),
-                                                                                                CanvasNodeKind::File { file: nf_click.clone() },
-                                                                                                wx,
-                                                                                                wy,
-                                                                                                300.0,
-                                                                                                220.0,
-                                                                                            ));
-                                                                                            selected_nodes.set(vec![id]);
-                                                                                            selected_edge.set(None);
-                                                                                            select_tool(CanvasTool::Select);
-                                                                                            sync_to_state();
-                                                                                        },
-                                                                                        span { class: "font-mono truncate", "{nf}" }
-                                                                                        Badge { variant: BadgeVariant::Secondary, class: "text-[9px] px-1 py-0 shrink-0", "MD" }
-                                                                                    }
-                                                                                }
+                                                        "h-8 w-8 rounded-lg inline-flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer transition-all"
+                                                    },
+                                                    onclick: move |_| select_tool(active_move),
+                                                    ToolIcon { tool: active_move }
+                                                }
+                                                button {
+                                                    r#type: "button",
+                                                    title: "Move & Hand tools",
+                                                    class: "h-8 w-5 rounded-lg inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/60 cursor-pointer transition-colors",
+                                                    onclick: move |_| {
+                                                        open_tool_menu.set(if open_tool_menu() == Some("move") { None } else { Some("move") });
+                                                    },
+                                                    svg {
+                                                        style: "width: 9px; height: 9px;",
+                                                        view_box: "0 0 10 10",
+                                                        fill: "none",
+                                                        stroke: "currentColor",
+                                                        stroke_width: "1.6",
+                                                        stroke_linecap: "round",
+                                                        stroke_linejoin: "round",
+                                                        polyline { points: "2,3.5 5,6.5 8,3.5" }
+                                                    }
+                                                }
+                                                if cur_menu == Some("move") {
+                                                    div {
+                                                        class: "mv-panel-enter absolute bottom-full mb-3 left-0 z-50 w-44 rounded-2xl bg-popover/95 backdrop-blur-md p-1.5 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 space-y-0.5 text-xs",
+                                                        for (mt, mname, mkey) in [
+                                                            (CanvasTool::Select, "Move", "v"),
+                                                            (CanvasTool::Pan, "Hand tool", "h"),
+                                                        ] {
+                                                            button {
+                                                                r#type: "button",
+                                                                class: if current_tool == mt {
+                                                                    "w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2 bg-primary/15 text-primary font-medium cursor-pointer"
+                                                                } else {
+                                                                    "w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-foreground hover:bg-accent cursor-pointer transition-colors"
+                                                                },
+                                                                onclick: move |_| select_tool(mt),
+                                                                span { class: "flex items-center gap-2.5",
+                                                                    ToolIcon { tool: mt }
+                                                                    "{mname}"
+                                                                }
+                                                                span { class: "text-[10px] font-mono text-muted-foreground uppercase", "{mkey}" }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            // 2. Frame / Section Split Pill
+                                            div {
+                                                class: if frame_active {
+                                                    "relative flex items-center rounded-xl bg-primary/15 p-0.5"
+                                                } else {
+                                                    "relative flex items-center rounded-xl hover:bg-muted/50 p-0.5 transition-colors"
+                                                },
+                                                button {
+                                                    r#type: "button",
+                                                    title: if active_frame == CanvasTool::Section { "Section (shift+s)" } else { "Frame (f)" },
+                                                    class: if frame_active {
+                                                        "h-8 w-8 rounded-lg inline-flex items-center justify-center bg-primary text-primary-foreground shadow-sm cursor-pointer transition-all"
+                                                    } else {
+                                                        "h-8 w-8 rounded-lg inline-flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer transition-all"
+                                                    },
+                                                    onclick: move |_| select_tool(active_frame),
+                                                    ToolIcon { tool: active_frame }
+                                                }
+                                                button {
+                                                    r#type: "button",
+                                                    title: "Frame & Section tools",
+                                                    class: "h-8 w-5 rounded-lg inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/60 cursor-pointer transition-colors",
+                                                    onclick: move |_| {
+                                                        open_tool_menu.set(if open_tool_menu() == Some("frame") { None } else { Some("frame") });
+                                                    },
+                                                    svg {
+                                                        style: "width: 9px; height: 9px;",
+                                                        view_box: "0 0 10 10",
+                                                        fill: "none",
+                                                        stroke: "currentColor",
+                                                        stroke_width: "1.6",
+                                                        stroke_linecap: "round",
+                                                        stroke_linejoin: "round",
+                                                        polyline { points: "2,3.5 5,6.5 8,3.5" }
+                                                    }
+                                                }
+                                                if cur_menu == Some("frame") {
+                                                    div {
+                                                        class: "mv-panel-enter absolute bottom-full mb-3 left-0 z-50 w-48 rounded-2xl bg-popover/95 backdrop-blur-md p-1.5 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 space-y-0.5 text-xs",
+                                                        for (ft, fname, fkey) in [
+                                                            (CanvasTool::Frame, "Frame", "f"),
+                                                            (CanvasTool::Section, "Section", "shift+s"),
+                                                        ] {
+                                                            button {
+                                                                r#type: "button",
+                                                                class: if current_tool == ft {
+                                                                    "w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2 bg-primary/15 text-primary font-medium cursor-pointer"
+                                                                } else {
+                                                                    "w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-foreground hover:bg-accent cursor-pointer transition-colors"
+                                                                },
+                                                                onclick: move |_| {
+                                                                    last_frame_tool.set(ft);
+                                                                    select_tool(ft);
+                                                                },
+                                                                span { class: "flex items-center gap-2.5",
+                                                                    ToolIcon { tool: ft }
+                                                                    "{fname}"
+                                                                }
+                                                                span { class: "text-[10px] font-mono text-muted-foreground uppercase", "{fkey}" }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            // 3. Shapes & Image Split Pill
+                                            div {
+                                                class: if shape_active {
+                                                    "relative flex items-center rounded-xl bg-primary/15 p-0.5"
+                                                } else {
+                                                    "relative flex items-center rounded-xl hover:bg-muted/50 p-0.5 transition-colors"
+                                                },
+                                                button {
+                                                    r#type: "button",
+                                                    title: "Shapes",
+                                                    class: if shape_active {
+                                                        "h-8 w-8 rounded-lg inline-flex items-center justify-center bg-primary text-primary-foreground shadow-sm cursor-pointer transition-all"
+                                                    } else {
+                                                        "h-8 w-8 rounded-lg inline-flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer transition-all"
+                                                    },
+                                                    onclick: move |_| select_tool(active_shape),
+                                                    ToolIcon { tool: active_shape }
+                                                }
+                                                button {
+                                                    r#type: "button",
+                                                    title: "Shape & Image tools",
+                                                    class: "h-8 w-5 rounded-lg inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/60 cursor-pointer transition-colors",
+                                                    onclick: move |_| {
+                                                        open_tool_menu.set(if open_tool_menu() == Some("shapes") { None } else { Some("shapes") });
+                                                    },
+                                                    svg {
+                                                        style: "width: 9px; height: 9px;",
+                                                        view_box: "0 0 10 10",
+                                                        fill: "none",
+                                                        stroke: "currentColor",
+                                                        stroke_width: "1.6",
+                                                        stroke_linecap: "round",
+                                                        stroke_linejoin: "round",
+                                                        polyline { points: "2,3.5 5,6.5 8,3.5" }
+                                                    }
+                                                }
+                                                if cur_menu == Some("shapes") {
+                                                    div {
+                                                        class: "mv-panel-enter absolute bottom-full mb-3 left-1/2 -translate-x-1/2 z-50 w-64 rounded-2xl bg-popover/95 backdrop-blur-md p-2 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 space-y-2 text-xs",
+                                                        div { class: "px-2 pt-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground",
+                                                            "Shapes"
+                                                        }
+                                                        div { class: "grid grid-cols-2 gap-1",
+                                                            for (st, name, key_hint) in [
+                                                                (CanvasTool::Rect, "Rectangle", "r"),
+                                                                (CanvasTool::RoundedRect, "Card", ""),
+                                                                (CanvasTool::Ellipse, "Ellipse", "o"),
+                                                                (CanvasTool::Diamond, "Diamond", ""),
+                                                                (CanvasTool::Hexagon, "Hexagon", ""),
+                                                                (CanvasTool::Triangle, "Triangle", ""),
+                                                                (CanvasTool::Star, "Star", ""),
+                                                                (CanvasTool::Pill, "Pill", ""),
+                                                            ] {
+                                                                button {
+                                                                    r#type: "button",
+                                                                    class: if current_tool == st {
+                                                                        "flex items-center justify-between gap-1.5 rounded-xl px-2.5 py-2 bg-primary/15 text-primary font-medium cursor-pointer"
+                                                                    } else {
+                                                                        "flex items-center justify-between gap-1.5 rounded-xl px-2.5 py-2 text-foreground hover:bg-accent cursor-pointer transition-colors"
+                                                                    },
+                                                                    onclick: move |_| {
+                                                                        last_shape_tool.set(st);
+                                                                        select_tool(st);
+                                                                    },
+                                                                    span { class: "flex items-center gap-2 truncate",
+                                                                        ToolIcon { tool: st }
+                                                                        "{name}"
+                                                                    }
+                                                                    if !key_hint.is_empty() {
+                                                                        span { class: "text-[10px] font-mono text-muted-foreground uppercase", "{key_hint}" }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                        div { class: "pt-1 border-t border-border/30",
+                                                            button {
+                                                                r#type: "button",
+                                                                class: "w-full flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-foreground hover:bg-accent cursor-pointer transition-colors",
+                                                                onclick: move |_| {
+                                                                    open_tool_menu.set(None);
+                                                                    if let Some(src) = pick_image_data_uri() {
+                                                                        let z = zoom().max(0.25);
+                                                                        let p = pan();
+                                                                        let wx = (-p.x + 220.0) / z;
+                                                                        let wy = (-p.y + 140.0) / z;
+                                                                        push_history();
+                                                                        let id = next_id("img");
+                                                                        doc.write().nodes.push(CanvasNode::new(
+                                                                            id.clone(),
+                                                                            CanvasNodeKind::Image { src },
+                                                                            wx,
+                                                                            wy,
+                                                                            260.0,
+                                                                            180.0,
+                                                                        ));
+                                                                        selected_nodes.set(vec![id]);
+                                                                        selected_edge.set(None);
+                                                                        select_tool(CanvasTool::Select);
+                                                                        sync_to_state();
+                                                                    }
+                                                                },
+                                                                svg {
+                                                                    style: "width: 15px; height: 15px;",
+                                                                    view_box: "0 0 16 16",
+                                                                    fill: "none",
+                                                                    stroke: "currentColor",
+                                                                    stroke_width: "1.5",
+                                                                    stroke_linecap: "round",
+                                                                    stroke_linejoin: "round",
+                                                                    rect { x: "2.2", y: "2.6", width: "11.6", height: "10.8", rx: "2" }
+                                                                    circle { cx: "5.8", cy: "6.2", r: "1" }
+                                                                    path { d: "M2.6 11.4l3.2-3 2.4 2.2 2-1.8 3.2 2.6" }
+                                                                }
+                                                                "Place image..."
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            // 4. Pen / Connectors Split Pill
+                                            div {
+                                                class: if draw_active {
+                                                    "relative flex items-center rounded-xl bg-primary/15 p-0.5"
+                                                } else {
+                                                    "relative flex items-center rounded-xl hover:bg-muted/50 p-0.5 transition-colors"
+                                                },
+                                                button {
+                                                    r#type: "button",
+                                                    title: "Pen & Connectors",
+                                                    class: if draw_active {
+                                                        "h-8 w-8 rounded-lg inline-flex items-center justify-center bg-primary text-primary-foreground shadow-sm cursor-pointer transition-all"
+                                                    } else {
+                                                        "h-8 w-8 rounded-lg inline-flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer transition-all"
+                                                    },
+                                                    onclick: move |_| select_tool(active_draw),
+                                                    ToolIcon { tool: active_draw }
+                                                }
+                                                button {
+                                                    r#type: "button",
+                                                    title: "Pen & Connector tools",
+                                                    class: "h-8 w-5 rounded-lg inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/60 cursor-pointer transition-colors",
+                                                    onclick: move |_| {
+                                                        open_tool_menu.set(if open_tool_menu() == Some("draw") { None } else { Some("draw") });
+                                                    },
+                                                    svg {
+                                                        style: "width: 9px; height: 9px;",
+                                                        view_box: "0 0 10 10",
+                                                        fill: "none",
+                                                        stroke: "currentColor",
+                                                        stroke_width: "1.6",
+                                                        stroke_linecap: "round",
+                                                        stroke_linejoin: "round",
+                                                        polyline { points: "2,3.5 5,6.5 8,3.5" }
+                                                    }
+                                                }
+                                                if cur_menu == Some("draw") {
+                                                    div {
+                                                        class: "mv-panel-enter absolute bottom-full mb-3 left-1/2 -translate-x-1/2 z-50 w-44 rounded-2xl bg-popover/95 backdrop-blur-md p-1.5 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 space-y-0.5 text-xs",
+                                                        for (ct, cname, key_hint) in [
+                                                            (CanvasTool::Pen, "Pencil", "p"),
+                                                            (CanvasTool::Arrow, "Arrow", "a"),
+                                                            (CanvasTool::Line, "Line", "l"),
+                                                        ] {
+                                                            button {
+                                                                r#type: "button",
+                                                                class: if current_tool == ct {
+                                                                    "w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2 bg-primary/15 text-primary font-medium cursor-pointer"
+                                                                } else {
+                                                                    "w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-foreground hover:bg-accent cursor-pointer transition-colors"
+                                                                },
+                                                                onclick: move |_| {
+                                                                    last_conn_tool.set(ct);
+                                                                    select_tool(ct);
+                                                                },
+                                                                span { class: "flex items-center gap-2.5",
+                                                                    ToolIcon { tool: ct }
+                                                                    "{cname}"
+                                                                }
+                                                                span { class: "text-[10px] font-mono text-muted-foreground uppercase", "{key_hint}" }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            // 5. Text (T)
+                                            button {
+                                                r#type: "button",
+                                                title: "Text (t)",
+                                                class: if current_tool == CanvasTool::Text {
+                                                    "h-9 w-9 rounded-xl inline-flex items-center justify-center bg-primary text-primary-foreground shadow-sm cursor-pointer transition-all"
+                                                } else {
+                                                    "h-9 w-9 rounded-xl inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/50 cursor-pointer transition-all"
+                                                },
+                                                onclick: move |_| select_tool(CanvasTool::Text),
+                                                ToolIcon { tool: CanvasTool::Text }
+                                            }
+
+                                            // 6. Code Block {} (C)
+                                            button {
+                                                r#type: "button",
+                                                title: "Code Block (C)",
+                                                class: if current_tool == CanvasTool::Code {
+                                                    "h-9 w-9 rounded-xl inline-flex items-center justify-center bg-primary text-primary-foreground shadow-sm cursor-pointer transition-all"
+                                                } else {
+                                                    "h-9 w-9 rounded-xl inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/50 cursor-pointer transition-all"
+                                                },
+                                                onclick: move |_| select_tool(CanvasTool::Code),
+                                                ToolIcon { tool: CanvasTool::Code }
+                                            }
+
+                                            div { class: "w-px h-5 bg-border/40 mx-1" }
+
+                                            // 7. Link Vault Note onto Canvas
+                                            div { class: "relative",
+                                                button {
+                                                    r#type: "button",
+                                                    title: "Link Vault Note",
+                                                    class: if cur_menu == Some("notes") {
+                                                        "h-9 px-3 rounded-xl inline-flex items-center gap-1.5 bg-primary/15 text-primary text-xs font-medium cursor-pointer transition-all"
+                                                    } else {
+                                                        "h-9 px-3 rounded-xl inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground hover:bg-muted/50 text-xs font-medium cursor-pointer transition-all"
+                                                    },
+                                                    onclick: move |_| {
+                                                        open_tool_menu.set(if open_tool_menu() == Some("notes") { None } else { Some("notes") });
+                                                    },
+                                                    svg {
+                                                        style: "width: 15px; height: 15px;",
+                                                        view_box: "0 0 16 16",
+                                                        fill: "none",
+                                                        stroke: "currentColor",
+                                                        stroke_width: "1.5",
+                                                        stroke_linecap: "round",
+                                                        stroke_linejoin: "round",
+                                                        path { d: "M4 2.2h5.2L12.8 5.8v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3.2a1 1 0 0 1 1-1z" }
+                                                        polyline { points: "9,2.2 9,6 12.8,6" }
+                                                        line { x1: "5.5", y1: "8.8", x2: "10.5", y2: "8.8" }
+                                                        line { x1: "5.5", y1: "11.3", x2: "8.8", y2: "11.3" }
+                                                    }
+                                                    "Note"
+                                                }
+                                                if cur_menu == Some("notes") {
+                                                    div {
+                                                        class: "mv-panel-enter absolute bottom-full mb-3 left-1/2 -translate-x-1/2 z-50 w-64 rounded-2xl bg-popover/95 backdrop-blur-md p-2 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 text-xs",
+                                                        div { class: "px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground",
+                                                            "Link Vault Note"
+                                                        }
+                                                        if note_files.is_empty() {
+                                                            div { class: "px-2.5 py-3 text-xs text-muted-foreground text-center",
+                                                                "No notes in vault"
+                                                            }
+                                                        } else {
+                                                            div { class: "max-h-60 overflow-y-auto overscroll-contain space-y-0.5 pr-0.5",
+                                                                for nf in note_files {
+                                                                    {
+                                                                        let nf_click = nf.clone();
+                                                                        rsx! {
+                                                                            button {
+                                                                                r#type: "button",
+                                                                                class: "w-full flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-foreground hover:bg-accent cursor-pointer transition-colors",
+                                                                                onclick: move |_| {
+                                                                                    open_tool_menu.set(None);
+                                                                                    let z = zoom().max(0.25);
+                                                                                    let p = pan();
+                                                                                    let idx_n = (doc.read().nodes.len() % 4) as f64;
+                                                                                    let wx = (-p.x + 240.0) / z + idx_n * 28.0;
+                                                                                    let wy = (-p.y + 160.0) / z + idx_n * 28.0;
+                                                                                    push_history();
+                                                                                    let id = next_id("note");
+                                                                                    doc.write().nodes.push(CanvasNode::new(
+                                                                                        id.clone(),
+                                                                                        CanvasNodeKind::File { file: nf_click.clone() },
+                                                                                        wx,
+                                                                                        wy,
+                                                                                        300.0,
+                                                                                        220.0,
+                                                                                    ));
+                                                                                    selected_nodes.set(vec![id]);
+                                                                                    selected_edge.set(None);
+                                                                                    select_tool(CanvasTool::Select);
+                                                                                    sync_to_state();
+                                                                                },
+                                                                                span { class: "font-mono truncate text-[11px]", "{nf}" }
+                                                                                Badge { variant: BadgeVariant::Secondary, class: "text-[9px] px-1.5 py-0 shrink-0", "MD" }
                                                                             }
                                                                         }
                                                                     }
@@ -4691,147 +4737,122 @@ pub fn CanvasView() -> Element {
                                                     }
                                                 }
                                             }
-                                        }
-                                    }
 
-                                    // 8. Add Database Schema onto Canvas (shadcn Dropdown + custom SVG icon)
-                                    {
-                                        let mut db_files: Vec<String> = Vec::new();
-                                        fn collect_db(nodes: &[mindvault_core::VaultNode], out: &mut Vec<String>) {
-                                            for n in nodes {
-                                                if out.len() >= 64 { return; }
-                                                match n {
-                                                    mindvault_core::VaultNode::Note { relative_path, kind: mindvault_core::DocumentKind::Database, .. } => {
-                                                        out.push(relative_path.to_string_lossy().replace('\\', "/"));
+                                            // 8. Add Database Schema onto Canvas
+                                            div { class: "relative",
+                                                button {
+                                                    r#type: "button",
+                                                    title: "Add Database Schema",
+                                                    class: if cur_menu == Some("schemas") {
+                                                        "h-9 px-3 rounded-xl inline-flex items-center gap-1.5 bg-primary/15 text-primary text-xs font-medium cursor-pointer transition-all"
+                                                    } else {
+                                                        "h-9 px-3 rounded-xl inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground hover:bg-muted/50 text-xs font-medium cursor-pointer transition-all"
+                                                    },
+                                                    onclick: move |_| {
+                                                        open_tool_menu.set(if open_tool_menu() == Some("schemas") { None } else { Some("schemas") });
+                                                    },
+                                                    svg {
+                                                        style: "width: 15px; height: 15px;",
+                                                        view_box: "0 0 16 16",
+                                                        fill: "none",
+                                                        stroke: "currentColor",
+                                                        stroke_width: "1.5",
+                                                        stroke_linecap: "round",
+                                                        stroke_linejoin: "round",
+                                                        ellipse { cx: "8", cy: "4.2", rx: "5", ry: "1.9" }
+                                                        path { d: "M3 4.2v3.8c0 1.05 2.24 1.9 5 1.9s5-.85 5-1.9V4.2" }
+                                                        path { d: "M3 8v3.8c0 1.05 2.24 1.9 5 1.9s5-.85 5-1.9V8" }
                                                     }
-                                                    mindvault_core::VaultNode::Folder { children, .. } => collect_db(children, out),
-                                                    _ => {}
+                                                    "Schema"
                                                 }
-                                            }
-                                        }
-                                        collect_db(&(state.vault_tree)(), &mut db_files);
-                                        db_files.sort();
-                                        let active_schema = (state.db_schema)();
-                                        rsx! {
-                                            Dropdown {
-                                                Tooltip { delay_ms: 250,
-                                                    TooltipTrigger {
-                                                        DropdownTrigger {
-                                                            class: link_trigger_cls.clone(),
-                                                            svg {
-                                                                style: "width: 17px; height: 17px;",
-                                                                view_box: "0 0 16 16",
-                                                                fill: "none",
-                                                                stroke: "currentColor",
-                                                                stroke_width: "1.5",
-                                                                stroke_linecap: "round",
-                                                                stroke_linejoin: "round",
-                                                                ellipse { cx: "8", cy: "4.2", rx: "5", ry: "1.9" }
-                                                                path { d: "M3 4.2v3.8c0 1.05 2.24 1.9 5 1.9s5-.85 5-1.9V4.2" }
-                                                                path { d: "M3 8v3.8c0 1.05 2.24 1.9 5 1.9s5-.85 5-1.9V8" }
-                                                            }
+                                                if cur_menu == Some("schemas") {
+                                                    div {
+                                                        class: "mv-panel-enter absolute bottom-full mb-3 left-1/2 -translate-x-1/2 z-50 w-64 rounded-2xl bg-popover/95 backdrop-blur-md p-2 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 text-xs",
+                                                        div { class: "px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground",
+                                                            "Add Database Schema"
                                                         }
-                                                    }
-                                                    TooltipContent {
-                                                        side: OverlaySide::Top,
-                                                        side_offset: 8,
-                                                        class: "px-2 py-1 text-[11px] bg-popover text-popover-foreground border border-border shadow-md whitespace-nowrap",
-                                                        "Add Database Schema"
-                                                    }
-                                                }
-                                                DropdownContent {
-                                                    side: OverlaySide::Top,
-                                                    align: OverlayAlign::Center,
-                                                    side_offset: 10,
-                                                    class: "min-w-60 p-1",
-                                                    DropdownLabel { "Add Database Schema" }
-                                                    DropdownSeparator {}
-                                                    DropdownItem {
-                                                        class: "justify-between gap-2 text-xs",
-                                                        onclick: move |_| {
-                                                            let z = zoom().max(0.25);
-                                                            let p = pan();
-                                                            let idx_n = (doc.read().nodes.len() % 4) as f64;
-                                                            let wx = (-p.x + 240.0) / z + idx_n * 28.0;
-                                                            let wy = (-p.y + 160.0) / z + idx_n * 28.0;
-                                                            push_history();
-                                                            let s = (state.db_schema)();
-                                                            let engine_str = match s.engine {
-                                                                mindvault_core::db_builder::DbEngine::Sql => "sql",
-                                                                mindvault_core::db_builder::DbEngine::Postgres => "postgres",
-                                                                mindvault_core::db_builder::DbEngine::MongoDb => "mongodb",
-                                                            }.to_string();
-                                                            let id = next_id("schema");
-                                                            doc.write().nodes.push(CanvasNode::new(
-                                                                id.clone(),
-                                                                CanvasNodeKind::Schema {
-                                                                    title: s.name.clone(),
-                                                                    engine: engine_str,
-                                                                    code: s.generate_code(),
+                                                        div { class: "max-h-60 overflow-y-auto overscroll-contain space-y-0.5 pr-0.5",
+                                                            button {
+                                                                r#type: "button",
+                                                                class: "w-full flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-foreground hover:bg-accent cursor-pointer transition-colors",
+                                                                onclick: move |_| {
+                                                                    open_tool_menu.set(None);
+                                                                    let z = zoom().max(0.25);
+                                                                    let p = pan();
+                                                                    let idx_n = (doc.read().nodes.len() % 4) as f64;
+                                                                    let wx = (-p.x + 240.0) / z + idx_n * 28.0;
+                                                                    let wy = (-p.y + 160.0) / z + idx_n * 28.0;
+                                                                    push_history();
+                                                                    let s = (state.db_schema)();
+                                                                    let engine_str = match s.engine {
+                                                                        orynthia_core::db_builder::DbEngine::Sql => "sql",
+                                                                        orynthia_core::db_builder::DbEngine::Postgres => "postgres",
+                                                                        orynthia_core::db_builder::DbEngine::MongoDb => "mongodb",
+                                                                    }.to_string();
+                                                                    let id = next_id("schema");
+                                                                    doc.write().nodes.push(CanvasNode::new(
+                                                                        id.clone(),
+                                                                        CanvasNodeKind::Schema {
+                                                                            title: s.name.clone(),
+                                                                            engine: engine_str,
+                                                                            code: s.generate_code(),
+                                                                        },
+                                                                        wx,
+                                                                        wy,
+                                                                        540.0,
+                                                                        320.0,
+                                                                    ));
+                                                                    selected_nodes.set(vec![id]);
+                                                                    selected_edge.set(None);
+                                                                    select_tool(CanvasTool::Select);
+                                                                    sync_to_state();
                                                                 },
-                                                                wx,
-                                                                wy,
-                                                                540.0,
-                                                                320.0,
-                                                            ));
-                                                            selected_nodes.set(vec![id]);
-                                                            selected_edge.set(None);
-                                                            select_tool(CanvasTool::Select);
-                                                            sync_to_state();
-                                                        },
-                                                        span { class: "font-mono truncate", "{active_schema.name}" }
-                                                        Badge { variant: BadgeVariant::Default, class: "text-[9px] px-1 py-0 shrink-0", "Active" }
-                                                    }
-                                                    if !db_files.is_empty() {
-                                                        DropdownSeparator {}
-                                                        ScrollArea { orientation: ScrollAreaOrientation::Vertical, class: "max-h-48",
-                                                            ScrollAreaViewport {
-                                                                ScrollAreaContent {
-                                                                    DropdownGroup { class: "p-0",
-                                                                        for dbf in db_files {
-                                                                            {
-                                                                                let dbf_click = dbf.clone();
-                                                                                rsx! {
-                                                                                    DropdownItem {
-                                                                                        class: "justify-between gap-2 text-xs",
-                                                                                        onclick: move |_| {
-                                                                                            let Some(info) = (state.vault)() else { return; };
-                                                                                            let Ok(raw) = std::fs::read_to_string(info.root_path.join(&dbf_click)) else { return; };
-                                                                                            let s = mindvault_core::db_builder::DbSchemaDocument::from_json(&raw);
-                                                                                            let engine_str = match s.engine {
-                                                                mindvault_core::db_builder::DbEngine::Sql => "sql",
-                                                                mindvault_core::db_builder::DbEngine::Postgres => "postgres",
-                                                                mindvault_core::db_builder::DbEngine::MongoDb => "mongodb",
-                                                                                            }.to_string();
-                                                                                            let z = zoom().max(0.25);
-                                                                                            let p = pan();
-                                                                                            let idx_n = (doc.read().nodes.len() % 4) as f64;
-                                                                                            let wx = (-p.x + 240.0) / z + idx_n * 28.0;
-                                                                                            let wy = (-p.y + 160.0) / z + idx_n * 28.0;
-                                                                                            push_history();
-                                                                                            let id = next_id("schema");
-                                                                                            doc.write().nodes.push(CanvasNode::new(
-                                                                id.clone(),
-                                                                CanvasNodeKind::Schema {
-                                                                    title: s.name.clone(),
-                                                                    engine: engine_str,
-                                                                    code: s.generate_code(),
-                                                                },
-                                                                wx,
-                                                                wy,
-                                                                540.0,
-                                                                320.0,
-                                                            ));
-                                                                                            selected_nodes.set(vec![id]);
-                                                                                            selected_edge.set(None);
-                                                                                            select_tool(CanvasTool::Select);
-                                                                                            sync_to_state();
-                                                                                        },
-                                                                                        span { class: "font-mono truncate", "{dbf}" }
-                                                                                        Badge { variant: BadgeVariant::Secondary, class: "text-[9px] px-1 py-0 shrink-0", "DB" }
-                                                                                    }
-                                                                                }
-                                                                            }
+                                                                span { class: "font-mono truncate text-[11px]", "{active_schema.name}" }
+                                                                Badge { variant: BadgeVariant::Default, class: "text-[9px] px-1.5 py-0 shrink-0", "Active" }
+                                                            }
+                                                            for dbf in db_files {
+                                                                {
+                                                                    let dbf_click = dbf.clone();
+                                                                    rsx! {
+                                                                        button {
+                                                                            r#type: "button",
+                                                                            class: "w-full flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-foreground hover:bg-accent cursor-pointer transition-colors",
+                                                                            onclick: move |_| {
+                                                                                open_tool_menu.set(None);
+                                                                                let Some(info) = (state.vault)() else { return; };
+                                                                                let Ok(raw) = std::fs::read_to_string(info.root_path.join(&dbf_click)) else { return; };
+                                                                                let s = orynthia_core::db_builder::DbSchemaDocument::from_json(&raw);
+                                                                                let engine_str = match s.engine {
+                                                                                    orynthia_core::db_builder::DbEngine::Sql => "sql",
+                                                                                    orynthia_core::db_builder::DbEngine::Postgres => "postgres",
+                                                                                    orynthia_core::db_builder::DbEngine::MongoDb => "mongodb",
+                                                                                }.to_string();
+                                                                                let z = zoom().max(0.25);
+                                                                                let p = pan();
+                                                                                let idx_n = (doc.read().nodes.len() % 4) as f64;
+                                                                                let wx = (-p.x + 240.0) / z + idx_n * 28.0;
+                                                                                let wy = (-p.y + 160.0) / z + idx_n * 28.0;
+                                                                                push_history();
+                                                                                let id = next_id("schema");
+                                                                                doc.write().nodes.push(CanvasNode::new(
+                                                                                    id.clone(),
+                                                                                    CanvasNodeKind::Schema {
+                                                                                        title: s.name.clone(),
+                                                                                        engine: engine_str,
+                                                                                        code: s.generate_code(),
+                                                                                    },
+                                                                                    wx,
+                                                                                    wy,
+                                                                                    540.0,
+                                                                                    320.0,
+                                                                                ));
+                                                                                selected_nodes.set(vec![id]);
+                                                                                selected_edge.set(None);
+                                                                                select_tool(CanvasTool::Select);
+                                                                                sync_to_state();
+                                                                            },
+                                                                            span { class: "font-mono truncate text-[11px]", "{dbf}" }
+                                                                            Badge { variant: BadgeVariant::Secondary, class: "text-[9px] px-1.5 py-0 shrink-0", "DB" }
                                                                         }
                                                                     }
                                                                 }
@@ -4840,37 +4861,36 @@ pub fn CanvasView() -> Element {
                                                     }
                                                 }
                                             }
-                                        }
-                                    }
 
-                                    Separator { orientation: SeparatorOrientation::Vertical, class: "h-5 mx-1" }
+                                            div { class: "w-px h-5 bg-border/40 mx-1" }
 
-                                    // 9. Dev / Code Inspector Toggle (shadcn Toggle)
-                                    Toggle {
-                                        variant: ToggleVariant::Outline,
-                                        size: ToggleSize::Sm,
-                                        pressed: is_dev,
-                                        title: "Toggle Code & SVG Inspector",
-                                        class: if is_dev {
-                                            "h-9 px-3 rounded-xl bg-primary/15 text-primary border-primary/40"
-                                        } else {
-                                            "h-9 px-3 rounded-xl border-transparent text-muted-foreground hover:text-foreground"
-                                        },
-                                        on_pressed_change: move |next| dev_mode.set(next),
-                                        svg {
-                                            style: "width: 17px; height: 17px;",
-                                            view_box: "0 0 16 16",
-                                            fill: "none",
-                                            stroke: "currentColor",
-                                            stroke_width: "1.5",
-                                            stroke_linecap: "round",
-                                            stroke_linejoin: "round",
-                                            polyline { points: "5.5,4.5 2,8 5.5,11.5" }
-                                            polyline { points: "10.5,4.5 14,8 10.5,11.5" }
-                                            line { x1: "9", y1: "3.5", x2: "7", y2: "12.5" }
+                                            // 9. Dev / Code Inspector Toggle
+                                            button {
+                                                r#type: "button",
+                                                title: "Toggle Code & SVG Inspector",
+                                                class: if is_dev {
+                                                    "h-9 px-3 rounded-xl inline-flex items-center justify-center bg-primary/15 text-primary cursor-pointer transition-all"
+                                                } else {
+                                                    "h-9 px-3 rounded-xl inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/50 cursor-pointer transition-all"
+                                                },
+                                                onclick: move |_| {
+                                                    open_tool_menu.set(None);
+                                                    dev_mode.set(!is_dev);
+                                                },
+                                                svg {
+                                                    style: "width: 17px; height: 17px;",
+                                                    view_box: "0 0 16 16",
+                                                    fill: "none",
+                                                    stroke: "currentColor",
+                                                    stroke_width: "1.5",
+                                                    stroke_linecap: "round",
+                                                    stroke_linejoin: "round",
+                                                    polyline { points: "5.5,4.5 2,8 5.5,11.5" }
+                                                    polyline { points: "10.5,4.5 14,8 10.5,11.5" }
+                                                    line { x1: "9", y1: "3.5", x2: "7", y2: "12.5" }
+                                                }
+                                            }
                                         }
-                                        }
-                                    }
                                     }
                                 }
                             }

@@ -1,8 +1,8 @@
 use dioxus::prelude::*;
-use mindvault_core::db_builder::{
+use orynthia_core::db_builder::{
     DbColumn, DbEngine, DbSchemaDocument, DbTable, FieldType, SchemaDiagnostic, ERD_PALETTE,
 };
-use mindvault_core::DocumentKind;
+use orynthia_core::DocumentKind;
 use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};
 use ui::icons::{CloseIcon, CodeIcon, NetworkIcon, PlusIcon, TrashIcon};
 
@@ -281,7 +281,7 @@ pub fn DbBuilderView() -> Element {
                                 DbEngine::MongoDb => "mongodb",
                             }.to_string();
                             state.add_node_to_active_canvas(
-                                mindvault_core::CanvasNodeKind::Schema {
+                                orynthia_core::CanvasNodeKind::Schema {
                                     title: s.name.clone(),
                                     engine: eng,
                                     code: s.generate_code(),

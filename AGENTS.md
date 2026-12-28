@@ -1,6 +1,6 @@
 You are an expert [0.7 Dioxus](https://dioxuslabs.com/learn/0.7) assistant. Dioxus 0.7 changes every api in dioxus. Only use this up to date documentation. `cx`, `Scope`, and `use_state` are gone
 
-# MindVault — AI Development Guide
+# Orynthia — AI Development Guide
 
 > **Project Type:** Cross-platform, local-first knowledge management application  
 > **Primary Language:** Rust  
@@ -14,11 +14,11 @@ You are an expert [0.7 Dioxus](https://dioxuslabs.com/learn/0.7) assistant. Diox
 
 # 1. Project Overview
 
-## 1.1 What is MindVault?
+## 1.1 What is Orynthia?
 
-MindVault is a cross-platform, local-first knowledge management and note-taking application inspired by Obsidian.
+Orynthia is a cross-platform, local-first knowledge management and note-taking application inspired by Obsidian.
 
-The purpose of MindVault is to allow users to create, organize, connect, search, and visualize their knowledge through interconnected Markdown documents.
+The purpose of Orynthia is to allow users to create, organize, connect, search, and visualize their knowledge through interconnected Markdown documents.
 
 The application must prioritize:
 
@@ -32,7 +32,7 @@ The application must prioritize:
 - User data ownership and portability.
 - Cross-platform compatibility.
 
-MindVault should not be a simple Markdown editor. It should become a complete personal knowledge management system.
+Orynthia should not be a simple Markdown editor. It should become a complete personal knowledge management system.
 
 ## 1.2 Core Philosophy
 
@@ -161,7 +161,7 @@ flowchart TD
     UI[Dioxus UI]
 
     UI --> STATE[Application State]
-    STATE --> CORE[MindVault Core]
+    STATE --> CORE[Orynthia Core]
 
     CORE --> VAULT[Vault Manager]
     CORE --> NOTE[Note Manager]
@@ -220,7 +220,7 @@ Core functionality must be reusable by desktop, Android, and web frontends.
 Create the following workspace structure.
 
 ```text
-mindvault/
+orynthia/
 │
 ├── Cargo.toml
 ├── Dioxus.toml
@@ -230,7 +230,7 @@ mindvault/
 │
 ├── crates/
 │   │
-│   ├── mindvault-core/
+│   ├── orynthia-core/
 │   │   └── src/
 │   │       ├── lib.rs
 │   │       ├── error.rs
@@ -274,7 +274,7 @@ mindvault/
 │   │           ├── engine.rs
 │   │           └── query.rs
 │   │
-│   ├── mindvault-storage/
+│   ├── orynthia-storage/
 │   │   └── src/
 │   │       ├── lib.rs
 │   │       ├── database.rs
@@ -289,7 +289,7 @@ mindvault/
 │   │       └── schema/
 │   │           └── mod.rs
 │   │
-│   ├── mindvault-ui/
+│   ├── orynthia-ui/
 │   │   ├── Cargo.toml
 │   │   └── src/
 │   │       ├── main.rs
@@ -328,7 +328,7 @@ mindvault/
 │   │       └── services/
 │   │           └── mod.rs
 │   │
-│   └── mindvault-platform/
+│   └── orynthia-platform/
 │       └── src/
 │           ├── lib.rs
 │           ├── filesystem.rs
@@ -367,7 +367,7 @@ Example:
 ```text
 MyVault/
 │
-├── .mindvault/
+├── .orynthia/
 │   ├── database.sqlite
 │   ├── settings.json
 │   └── cache/
@@ -378,7 +378,7 @@ MyVault/
 │   └── Programming.md
 │
 ├── Projects/
-│   ├── MindVault.md
+│   ├── Orynthia.md
 │   └── Taskify.md
 │
 ├── Daily/
@@ -414,7 +414,7 @@ Implement:
 - Never modify Markdown files simply because the vault was opened.
 - Never delete user documents during indexing.
 - Never store absolute machine-specific paths inside portable note content.
-- Exclude `.mindvault` from ordinary note indexing.
+- Exclude `.orynthia` from ordinary note indexing.
 - Avoid scanning large attachment directories as Markdown content.
 - Use safe filesystem operations.
 
@@ -790,7 +790,7 @@ For large vaults, consider incremental graph updates.
 
 # 12. User Interface Design
 
-The UI should be inspired by Obsidian, but MindVault must have its own identity.
+The UI should be inspired by Obsidian, but Orynthia must have its own identity.
 
 ## 12.1 Design Philosophy
 
@@ -1151,7 +1151,7 @@ Implement the project in the following phases.
 - [ ] Multiple tabs.
 - [ ] Split views.
 
-**Completion criteria:** MindVault becomes a practical daily knowledge management tool.
+**Completion criteria:** Orynthia becomes a practical daily knowledge management tool.
 
 ## Phase 8 — Cross-platform and Distribution
 
@@ -1171,7 +1171,7 @@ Implement the project in the following phases.
 
 # 20. AI Coding Agent Instructions
 
-These instructions are mandatory for any AI agent working on MindVault.
+These instructions are mandatory for any AI agent working on Orynthia.
 
 ## 20.1 Development Behavior
 
@@ -1317,7 +1317,7 @@ Do not implement the Markdown engine, SQLite database, graph system, or WikiLink
 
 Your first assignment is:
 
-**Build the MindVault application foundation.**
+**Build the Orynthia application foundation.**
 
 Requirements:
 
@@ -1343,7 +1343,7 @@ At the end of Phase 1, provide a summary of the completed work and wait for appr
 
 # 23. Definition of Done
 
-MindVault should eventually satisfy the following requirements:
+Orynthia should eventually satisfy the following requirements:
 
 - Users can create and open local vaults.
 - Notes are stored as standard Markdown files.
@@ -1362,4 +1362,4 @@ MindVault should eventually satisfy the following requirements:
 
 **Final architectural principle:**
 
-MindVault is not a database application that happens to export Markdown. It is a Markdown-first knowledge management application with an intelligent indexing and relationship engine built around it.
+Orynthia is not a database application that happens to export Markdown. It is a Markdown-first knowledge management application with an intelligent indexing and relationship engine built around it.

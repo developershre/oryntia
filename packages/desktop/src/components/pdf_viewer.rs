@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use dioxus::prelude::*;
-use mindvault_core::{
+use orynthia_core::{
     apply_pdf_annotations, get_pdf_page_sizes, PdfAnnotation, PdfAnnotationKind, VaultManager,
 };
 use ui::components::ui::badge::{Badge, BadgeVariant};

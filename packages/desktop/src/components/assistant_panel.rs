@@ -1,9 +1,10 @@
 use dioxus::desktop::use_window;
 use dioxus::prelude::*;
-use mindvault_core::{
+use orynthia_core::{
     parse_document_blocks, AssistantScope, BlockKind, ChatMessage, ChatRole, DocumentKind,
     InlineSpan,
 };
+use ui::components::ui::alert::{Alert, AlertDescription, AlertVariant};
 use ui::components::ui::badge::{Badge, BadgeVariant};
 use ui::components::ui::button::{button_class, Button, ButtonSize, ButtonVariant};
 use ui::components::ui::card::{CardSize, CardSurface, CardVariant};
@@ -14,6 +15,7 @@ use ui::components::ui::select::{
     Select, SelectContent, SelectItem, SelectTrigger,
 };
 use ui::components::ui::separator::Separator;
+use ui::components::ui::skeleton::Skeleton;
 use ui::components::ui::textarea::{Textarea, TextareaSize};
 use ui::components::ui::tooltip::{OverlaySide, Tooltip, TooltipContent, TooltipTrigger};
 use ui::icons::{
@@ -325,18 +327,23 @@ pub fn AssistantChat(#[props(default = false)] compact: bool) -> Element {
                         CardSurface {
                             variant: CardVariant::Muted,
                             size: CardSize::Xs,
-                            class: "px-3 py-2 text-xs text-muted-foreground flex items-center gap-2",
-                            SparklesIcon { size: 13, class: "text-primary" }
-                            span { "Thinking..." }
+                            class: "px-3.5 py-2.5 text-xs text-muted-foreground space-y-2",
+                            div { class: "flex items-center gap-2",
+                                SparklesIcon { size: 13, class: "text-primary animate-pulse" }
+                                span { "Thinking..." }
+                            }
+                            Skeleton { class: "h-2.5 w-3/4" }
+                            Skeleton { class: "h-2.5 w-1/2" }
                         }
                     }
 
                     if let Some(err) = error {
-                        CardSurface {
-                            variant: CardVariant::Border,
-                            size: CardSize::Xs,
-                            class: "border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive whitespace-pre-wrap",
-                            "{err}"
+                        Alert {
+                            variant: AlertVariant::Destructive,
+                            class: "border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-xs",
+                            AlertDescription { class: "text-xs text-destructive whitespace-pre-wrap",
+                                "{err}"
+                            }
                         }
                     }
                     }

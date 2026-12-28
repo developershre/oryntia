@@ -4,7 +4,7 @@ use super::utils::{classes, merge_classes};
 use dioxus::prelude::*;
 
 const CARD_BASE_CLASS: &str =
-    "rounded-md border border-border bg-card text-card-foreground shadow-sm";
+    "rounded-xl border border-border bg-card text-card-foreground shadow-sm";
 const CARD_HEADER_BASE_CLASS: &str = "flex flex-col gap-1.5";
 const CARD_TITLE_BASE_CLASS: &str = "font-semibold leading-none tracking-normal";
 const CARD_DESCRIPTION_BASE_CLASS: &str = "text-sm";

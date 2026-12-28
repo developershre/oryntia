@@ -25,157 +25,1271 @@ Most note apps lock your thinking inside proprietary databases or separate your 
 
 ---
 
-## Core Capabilities
+## Why Orynthia?
 
-### Markdown Notes & Hybrid Editing
-- **Three Seamless Modes**: Switch anytime between **Live Preview** (`Hybrid`), **Split View** (Source + Preview), and **Source Mode**.
-- **Clean Inline Editing**: Edit any line directly in place without duplicate preview bars; lines render as formatted Markdown as soon as you leave them.
-- **Rich Note Authoring**: YAML frontmatter properties, `#tags`, callouts (`> [!NOTE]`), tables, task checklists (`- [ ]`), collapsible headings, and syntax-fenced code blocks.
-- **Familiar Editor Ergonomics**: Multi-step Undo/Redo (`ctrl+z` / `ctrl+y`), In-Note Find & Replace (`ctrl+f` / `ctrl+h`) with Match Case, Cut/Copy/Paste/Select All (`ctrl+a`), `tab`/`shift+tab` indentation, and `ctrl+b` / `ctrl+i` formatting.
+Most note apps lock your thinking inside proprietary databases or separate your writing from your visual thinking. **Orynthia** brings them together in one fast, offline-capable desktop workspace:
 
-### Infinite Vector Canvas, Note Cards & DB ERD Cards
-- **Vector Toolkit**: Create **Frames**, **Sections**, **Shapes** (Rectangle, Rounded Rect, Ellipse, Diamond, Hexagon, Pill), **Code** blocks, **Text** cards, **Freehand Paths**, **Images**, **Note Cards**, **Database Schema (ERD) Cards**, and **Connectors** (Curved, Straight, Orthogonal).
-- **Rich Note & Database Cards**:
-  - **Note Cards** render formatted Markdown previews (headings, inline styles, tags, checklists, code blocks, tables, CSVs) with memoized caching during pan/zoom/drag.
-  - **Database Schema Cards** render an auto-laid-out visual ERD diagram showing tables/collections, column types, `PK`/`FK`/`UQ` badges, and crow's-foot foreign-key relationship curves.
-  - **Single-Click Open**: Click any Note or Database Schema card once (without dragging) to jump straight into the note or Database Builder.
-- **Embed Canvas Frames Inside Notes**: Link a full canvas or crop directly to a named `#Frame` or `#Section`:
-  ```markdown
-  ![[Architecture#Backend]]
-  [[Architecture#Backend|500]]
-  ```
-  - Renders a live, interactive SVG frame card inside your note with an **Open in Canvas** button.
-  - Resize previews directly with the bottom drag handle, `−` / `+` controls, or inline height syntax (`|500`, `|500px`, `|800x500`).
-
-### Visual Database Builder (ERD Studio)
-- Design **SQL**, **PostgreSQL**, and **MongoDB / Mongoose** schemas visually with draggable table cards, column constraints (`PK`, `FK`, `UQ`, `NOT NULL`), and live bi-directional code sync (`ctrl+shift+d`).
-- Drop any schema directly onto a Canvas as a live visual ERD card.
-
-### Connected Knowledge Graph
-- **WikiLinks & Backlinks**: Link notes with `[[Note]]`, `[[Note#Heading]]`, or `[[Note|Alias]]` and inspect linked mentions and outgoing links in the right panel.
-- **Interactive Graph View**: Visualize vault-wide connections or a focused local graph split alongside your active note.
-
-### Built-In PDF Viewer & Editor
-- Open PDF documents directly inside workspace tabs.
-- Add text annotations, highlights, and **drawn or typed signatures** without leaving your vault.
-
-### Multi-Provider AI Assistant
-- Connect your own API keys for **Gemini**, **OpenAI**, or **OpenRouter**.
-- Use the assistant in the right sidebar or open it as a dedicated workspace tab, with request interruption and chat reset controls.
-
-### Thoughtful, Low-RAM Desktop Experience
-- Custom frameless titlebar with native-feeling menus and window controls.
-- **Clean Default Workspace**: Left file explorer open by default while secondary panels (right sidebar, graph settings) start closed.
-- **Single-Click Navigation**: Open files from the explorer or canvas cards with a single click; New Tab provides quick access to Search Vault (`ctrl+o`), Settings (`ctrl+,`), AI Assistant, New Note, New Canvas, and New Database.
-- **Live-Editable Lowercase Keybindings**: Customize any shortcut in **Settings → Hotkeys** (`ctrl+,`) with live key recording, conflict detection, and instant updates across menus, tooltips, command palette, and handlers.
-- **Memory-Optimized Architecture**: Bounded undo/redo and chat histories, streaming search indexing, memoized canvas card rendering, lazy drag history snapshots, and automatic OS heap trimming (`malloc_trim` on Linux, working-set trim on Windows).
-- Multi-tab workspace with navigation history (`alt+left` / `alt+right`), bookmarks, quick switcher (`ctrl+o`), command palette (`ctrl+p`), global vault search (`ctrl+shift+f`), dark/light themes, and multi-language UI support.
+- **Your files, your vault.** Every note is a standard `.md` file and every canvas is a `.canvas` JSON document in a local folder — no cloud account or lock-in required.
+- **Visual thinking meets structured writing.** Design flows on an infinite vector canvas and embed any frame or section directly inside a Markdown note as a live, resizable preview.
+- **All-in-one personal knowledge studio.** Edit Markdown, annotate and sign PDFs, navigate a live Knowledge Graph, and chat with your vault using your own AI API keys.
 
 ---
 
-## Local-First Philosophy
+## Core Philosophy
 
-1. **Plain Files First**: Your `.md` notes and `.canvas` files are the single source of truth.
-2. **Offline by Default**: Everything works locally without an internet connection (except optional AI Assistant calls).
-3. **Portable Vaults**: Move, back up, or version-control your vault folder with Git, Syncthing, or any file sync tool.
+Follow these principles throughout development:
+
+1. Users own their data.
+2. Markdown files are the source of truth.
+3. SQLite is used for indexing and application metadata, not as the primary document store.
+4. No cloud account should be required.
+5. All essential functionality must work offline.
+6. The application should remain responsive with thousands of notes.
+7. Features should be modular and independently maintainable.
+8. The architecture should support future plugins and extensions.
 
 ---
 
-## Quick Start
+## Technology Stack
 
-### Prerequisites
-- [Rust](https://www.rust-lang.org/tools/install) (stable toolchain)
-- Optional: [Dioxus CLI (`dx`)](https://dioxuslabs.com/learn/0.7/getting_started)
+| Technology | Purpose | Documentation |
+|---|---|---|
+| Rust | Core application language | [Rust Docs](https://doc.rust-lang.org/) · [std](https://doc.rust-lang.org/std/) · [Cargo](https://doc.rust-lang.org/cargo/) |
+| Dioxus 0.7 | Cross-platform UI | [Dioxus 0.7 Guide](https://dioxuslabs.com/learn/0.7) · [docs.rs/dioxus](https://docs.rs/dioxus/latest/dioxus/) |
+| Tailwind CSS | UI styling | [Tailwind CSS Docs](https://tailwindcss.com/docs) |
+| SQLite | Metadata and search indexing | [SQLite Docs](https://www.sqlite.org/docs.html) · [FTS5 Extension](https://www.sqlite.org/fts5.html) |
+| rusqlite or sqlx | Database integration | [docs.rs/rusqlite](https://docs.rs/rusqlite/latest/rusqlite/) · [docs.rs/sqlx](https://docs.rs/sqlx/latest/sqlx/) |
+| pulldown-cmark | Markdown parsing | [docs.rs/pulldown-cmark](https://docs.rs/pulldown-cmark/latest/pulldown_cmark/) |
+| comrak | Advanced Markdown processing, if needed | [docs.rs/comrak](https://docs.rs/comrak/latest/comrak/) |
+| notify | Filesystem monitoring | [docs.rs/notify](https://docs.rs/notify/latest/notify/) |
+| petgraph | Knowledge graph | [docs.rs/petgraph](https://docs.rs/petgraph/latest/petgraph/) |
+| Tantivy | Advanced full-text search, when needed | [docs.rs/tantivy](https://docs.rs/tantivy/latest/tantivy/) |
+| serde | Serialization | [serde.rs](https://serde.rs/) · [docs.rs/serde](https://docs.rs/serde/latest/serde/) |
+| uuid | Unique identifiers | [docs.rs/uuid](https://docs.rs/uuid/latest/uuid/) |
+| tracing | Logging | [docs.rs/tracing](https://docs.rs/tracing/latest/tracing/) |
+| walkdir | Vault traversal | [docs.rs/walkdir](https://docs.rs/walkdir/latest/walkdir/) |
+| tokio | Asynchronous operations where required | [Tokio Tutorial](https://tokio.rs/tokio/tutorial) · [docs.rs/tokio](https://docs.rs/tokio/latest/tokio/) |
 
-### Build & Run
+### Framework Rules
 
-```bash
-# Clone the repository
-git clone https://github.com/orynthia-app/orynthia.git
-cd knowledge_base_editor
+- Use Dioxus 0.7 APIs.
+- Use Dioxus Desktop for the initial desktop implementation.
+- Every desktop window (main window and secondary windows such as Settings) must use `.with_decorations(false)`, `.with_menu(None)`, and a custom titlebar with shadcn-based menus and custom Rust SVG window controls; never use native OS titlebars or default menus.
+- Every desktop window must be created via the global `desktop_window_config` helper (`Config::with_data_directory`) pointing to one stable per-app WebView2 directory (`%LOCALAPPDATA%\Orynthia\WebView2` on Windows) so dev and release runs reuse a single profile and never accumulate random `desktop-*` / `orynthia-*` folders.
+- Keep application logic independent of the desktop platform.
+- Use Tailwind CSS for styling.
+- Prefer existing Dioxus capabilities over introducing unnecessary libraries.
+- Avoid Tauri.
+- Avoid introducing a separate backend server for core local functionality.
+- Keep dependencies minimal.
 
-# Run the desktop application
-cargo run -p desktop
+### Platform Strategy
+
+Development priority:
+
+1. Windows desktop.
+2. Linux desktop.
+3. Android.
+4. Web.
+
+The architecture must not depend on desktop-only APIs inside the core business logic.
+
+Use platform-specific adapters where required.
+
+### Documentation & Reference Guidelines
+
+Always rely on the official, up-to-date documentation listed in Section 2 rather than outdated examples or deprecated APIs:
+
+- **Dioxus 0.7:** Use the [0.7 Learn Guide](https://dioxuslabs.com/learn/0.7) and [API reference](https://docs.rs/dioxus/latest/dioxus/). Do not use pre-0.7 patterns (`cx`, `Scope`, `use_state`).
+- **Database & Search:** Reference [SQLite Docs](https://www.sqlite.org/docs.html) and [FTS5](https://www.sqlite.org/fts5.html) for schema, pragmas (e.g., `PRAGMA foreign_keys = ON`), and full-text search; use [rusqlite](https://docs.rs/rusqlite/latest/rusqlite/) or [sqlx](https://docs.rs/sqlx/latest/sqlx/) APIs for bindings, and [Tantivy](https://docs.rs/tantivy/latest/tantivy/) only if advanced indexing is needed.
+- **Markdown & Parsing:** Reference [pulldown-cmark](https://docs.rs/pulldown-cmark/latest/pulldown_cmark/) (or [comrak](https://docs.rs/comrak/latest/comrak/)) for CommonMark/GFM parsing and event-stream extensions.
+- **Graph, Filesystem & Async:** Reference [petgraph](https://docs.rs/petgraph/latest/petgraph/) for graph data structures, [notify](https://docs.rs/notify/latest/notify/) for filesystem watching, [walkdir](https://docs.rs/walkdir/latest/walkdir/) for directory traversal, and [tokio](https://docs.rs/tokio/latest/tokio/) for async runtime primitives.
+- **Core Utilities:** Reference [serde](https://serde.rs/), [uuid](https://docs.rs/uuid/latest/uuid/), [tracing](https://docs.rs/tracing/latest/tracing/), and [Tailwind CSS](https://tailwindcss.com/docs) for serialization, IDs, structured logging, and utility-first styling.
+
+---
+
+## Application Architecture
+
+Use a modular Rust workspace.
+
+The application should contain three primary layers.
+
+### Presentation Layer
+
+Responsible for:
+
+- UI rendering.
+- Navigation.
+- User interactions.
+- Editor interface.
+- Sidebar.
+- Dialogs.
+- Themes.
+- Application state.
+
+### Core Layer
+
+Responsible for:
+
+- Vault management.
+- Note management.
+- Markdown processing.
+- WikiLink resolution.
+- Backlink generation.
+- Graph relationships.
+- Tag extraction.
+- Search coordination.
+
+### Storage Layer
+
+Responsible for:
+
+- Reading and writing Markdown files.
+- SQLite database operations.
+- Metadata persistence.
+- Search indexes.
+- Application settings.
+- Cache management.
+
+## Architecture Diagram
+
+```mermaid
+flowchart TD
+    UI[Dioxus UI]
+
+    UI --> STATE[Application State]
+    STATE --> CORE[Orynthia Core]
+
+    CORE --> VAULT[Vault Manager]
+    CORE --> NOTE[Note Manager]
+    CORE --> MD[Markdown Engine]
+    CORE --> LINK[Link Resolver]
+    CORE --> SEARCH[Search Engine]
+    CORE --> GRAPH[Graph Engine]
+
+    VAULT --> FS[Filesystem]
+    NOTE --> FS
+    MD --> FS
+
+    LINK --> DB[SQLite]
+    SEARCH --> DB
+    GRAPH --> DB
+
+    WATCHER[Filesystem Watcher] --> VAULT
+    FS --> MD
 ```
 
-Or run with Dioxus CLI:
+## Architecture Layers
 
-```bash
-cd packages/desktop
-dx serve
+### 3.1 Architecture Layers
+
+The application has three primary layers:
+
+#### Presentation Layer
+
+Responsible for UI rendering, navigation, user interactions, editor interface, sidebar, dialogs, themes, and application state.
+
+#### Core Layer
+
+Responsible for vault management, note management, Markdown processing, WikiLink resolution, backlink generation, graph relationships, tag extraction, and search coordination.
+
+#### Storage Layer
+
+Responsible for reading and writing Markdown files, SQLite database operations, metadata persistence, search indexes, application settings, and cache management.
+
+## Important Architectural Rule
+
+Do not place business logic inside Dioxus components.
+
+For example:
+
+Incorrect:
+
+```rust
+#[component]
+fn NoteEditor() -> Element {
+    // Direct filesystem operations
+    // Direct database queries
+    // Markdown parsing
+    // UI rendering
+}
 ```
 
-### Verify Workspace Compilation
+Preferred:
 
-```bash
-cargo check --workspace
+```rust
+#[component]
+fn NoteEditor() -> Element {
+    // UI state and presentation
+
+    // Delegate operations to application services
+}
 ```
+
+Core functionality must be reusable by desktop, Android, and web frontends.
+
+---
+
+## Project Directory Structure
+
+Create the following workspace structure.
+
+```text
+orynthia/
+│
+├── Cargo.toml
+├── Dioxus.toml
+├── README.md
+├── AGENTS.md
+├── LICENSE
+│
+├── crates/
+│   │
+│   ├── orynthia-core/
+│   │   └── src/
+│   │       ├── lib.rs
+│   │       ├── error.rs
+│   │       ├── config.rs
+│   │       │
+│   │       ├── vault/
+│   │       │   ├── mod.rs
+│   │       │   ├── manager.rs
+│   │       │   ├── scanner.rs
+│   │       │   └── watcher.rs
+│   │       │
+│   │       ├── notes/
+│   │       │   ├── mod.rs
+│   │       │   ├── model.rs
+│   │       │   ├── manager.rs
+│   │       │   └── operations.rs
+│   │       │
+│   │       ├── markdown/
+│   │       │   ├── mod.rs
+│   │       │   ├── parser.rs
+│   │       │   ├── renderer.rs
+│   │       │   ├── frontmatter.rs
+│   │       │   └── extensions.rs
+│   │       │
+│   │       ├── links/
+│   │       │   ├── mod.rs
+│   │       │   ├── resolver.rs
+│   │       │   └── backlinks.rs
+│   │       │
+│   │       ├── graph/
+│   │       │   ├── mod.rs
+│   │       │   ├── builder.rs
+│   │       │   └── model.rs
+│   │       │
+│   │       ├── tags/
+│   │       │   ├── mod.rs
+│   │       │   └── extractor.rs
+│   │       │
+│   │       └── search/
+│   │           ├── mod.rs
+│   │           ├── engine.rs
+│   │           └── query.rs
+│   │
+│   ├── orynthia-storage/
+│   │   └── src/
+│   │       ├── lib.rs
+│   │       ├── database.rs
+│   │       ├── migrations.rs
+│   │       ├── models.rs
+│   │       └── repositories/
+│   │           ├── mod.rs
+│   │           ├── note.rs
+│   │           ├── links.rs
+│   │           ├── tags.rs
+│   │           └── settings.rs
+│   │       └── schema/
+│   │           └── mod.rs
+│   │
+│   ├── orynthia-ui/
+│   │   ├── Cargo.toml
+│   │   └── src/
+│   │       ├── main.rs
+│   │       ├── app.rs
+│   │       ├── router.rs
+│   │       │
+│   │       ├── components/
+│   │       │   ├── mod.rs
+│   │       │   ├── sidebar.rs
+│   │       │   ├── titlebar.rs
+│   │       │   ├── toolbar.rs
+│   │       │   ├── tab_bar.rs
+│   │       │   ├── note_tree.rs
+│   │       │   ├── editor.rs
+│   │       │   ├── markdown_preview.rs
+│   │       │   ├── backlinks.rs
+│   │       │   ├── search.rs
+│   │       │   └── modal.rs
+│   │       │
+│   │       ├── layouts/
+│   │       │   ├── mod.rs
+│   │       │   └── workspace.rs
+│   │       │
+│   │       ├── pages/
+│   │       │   ├── mod.rs
+│   │       │   ├── welcome.rs
+│   │       │   ├── editor.rs
+│   │       │   ├── graph.rs
+│   │       │   └── settings.rs
+│   │       │
+│   │       ├── state/
+│   │       │   ├── mod.rs
+│   │       │   ├── app_state.rs
+│   │       │   └── workspace_state.rs
+│   │       │
+│   │       └── services/
+│   │           └── mod.rs
+│   │
+│   └── orynthia-platform/
+│       └── src/
+│           ├── lib.rs
+│           ├── filesystem.rs
+│           ├── paths.rs
+│           └── platform.rs
+│
+├── assets/
+│   ├── icons/
+│   ├── fonts/
+│   └── styles/
+│
+├── docs/
+│   ├── architecture.md
+│   ├── database.md
+│   ├── markdown-specification.md
+│   ├── wikilinks.md
+│   ├── graph-engine.md
+│   └── development-roadmap.md
+│
+└── tests/
+    ├── markdown_tests.rs
+    ├── links_tests.rs
+    └── vault_tests.rs
+```
+
+Do not create every module as an empty file immediately. Create modules when their implementation phase begins.
+
+---
+
+## Vault Management
+
+A vault represents a local directory containing Markdown notes and attachments.
+
+Example:
+
+```text
+MyVault/
+│
+├── .orynthia/
+│   ├── database.sqlite
+│   ├── settings.json
+│   └── cache/
+│
+├── Notes/
+│   ├── Rust.md
+│   ├── JavaScript.md
+│   └── Programming.md
+│
+├── Projects/
+│   ├── Orynthia.md
+│   └── Taskify.md
+│
+├── Daily/
+│   └── 2026-12-23.md
+│
+├── Attachments/
+│   ├── images/
+│   ├── documents/
+│   └── other/
+│
+└── Templates/
+    ├── default.md
+    └── project.md
+```
+
+### Vault Features
+
+Implement:
+
+- Create vault.
+- Open existing vault.
+- Switch between vaults.
+- Remember recently opened vaults.
+- Scan existing Markdown documents.
+- Detect external file changes.
+- Refresh metadata indexes.
+- Handle deleted or renamed documents.
+- Manage attachments.
+- Validate vault paths.
+
+### Vault Rules
+
+- Never modify Markdown files simply because the vault was opened.
+- Never delete user documents during indexing.
+- Never store absolute machine-specific paths inside portable note content.
+- Exclude `.orynthia` from ordinary note indexing.
+- Avoid scanning large attachment directories as Markdown content.
+- Use safe filesystem operations.
+
+---
+
+## Markdown Note System
+
+Markdown is the primary document format.
+
+Every note must be a normal `.md` file.
+
+Example:
+
+```markdown
+---
+title: Rust Programming
+created: 2026-12-23
+tags:
+  - programming
+  - rust
+---
+
+# Rust Programming
+
+Rust is a systems programming language.
+
+## Related topics
+
+- [[Ownership]]
+- [[Memory Management]]
+
+## Notes
+
+Rust provides memory safety without requiring garbage collection.
+```
+
+### Supported Markdown
+
+Implement support for:
+
+- Headings.
+- Paragraphs.
+- Bold and italic.
+- Strikethrough.
+- Ordered and unordered lists.
+- Nested lists.
+- Task lists.
+- Blockquotes.
+- Code blocks.
+- Inline code.
+- Tables.
+- Horizontal rules.
+- Images.
+- Links.
+- YAML frontmatter.
+
+### Future Markdown Extensions
+
+Keep the parser extensible for:
+
+- WikiLinks.
+- Embeds.
+- Callouts.
+- Mermaid diagrams.
+- Math equations.
+- Custom blocks.
+
+Do not invent incompatible Markdown syntax when a common convention already exists.
+
+---
+
+## Hybrid Markdown Editor
+
+The editor must support both Markdown source editing and rendered preview.
+
+### Editing Modes
+
+#### Source Mode
+
+Display Markdown syntax directly.
+
+Example:
+
+```markdown
+# My Heading
+
+This is **bold text**.
+
+[[Another Note]]
+```
+
+#### Preview Mode
+
+Render the Markdown into formatted content.
+
+#### Hybrid Mode
+
+Provide a comfortable editing experience with Markdown rendering and formatting controls.
+
+The initial editor should support:
+
+- Source editing.
+- Live preview.
+- Toggle between editing and preview.
+- Syntax highlighting.
+- Keyboard shortcuts.
+- Autosave.
+- Undo and redo.
+- Word count.
+- Character count.
+- Current document status.
+
+### Editor Architecture
+
+Keep the editor implementation independent from the Markdown parser.
+
+Define a clean interface so that the underlying editor can be replaced later.
+
+Evaluate native Rust-compatible editing components before introducing a large custom implementation.
+
+Do not assume that a Markdown parser itself provides a rich text editor.
+
+### Autosave
+
+Implement:
+
+- Debounced autosave.
+- Save status indicator.
+- Dirty document tracking.
+- Recovery of unsaved changes where practical.
+- Error handling for failed writes.
+
+Never silently discard unsaved content.
+
+---
+
+## WikiLink System
+
+WikiLinks are one of the most important features.
+
+Syntax:
+
+```markdown
+[[Rust]]
+[[Memory Management]]
+[[Rust|Rust Programming]]
+[[Rust#Ownership]]
+```
+
+### Link Resolution
+
+The link resolver must:
+
+1. Extract WikiLinks from Markdown.
+2. Normalize link targets.
+3. Find matching notes.
+4. Resolve aliases.
+5. Support heading references.
+6. Detect unresolved links.
+7. Register outgoing relationships.
+8. Update backlinks.
+
+### Unresolved Links
+
+If a user creates:
+
+```markdown
+[[New Programming Language]]
+```
+
+and no matching note exists, display it as an unresolved link.
+
+Clicking it should offer to create a new note.
+
+### Backlinks
+
+When viewing a note, display all documents that link to it.
+
+Example:
+
+```text
+Rust.md
+
+Linked mentions:
+- Programming.md
+- Systems Development.md
+- Memory Management.md
+```
+
+Backlinks must update when notes are edited, renamed, moved, or deleted.
+
+---
+
+## SQLite Database Design
+
+SQLite stores application metadata and indexes.
+
+Markdown files remain the source of truth.
+
+Use database migrations from the beginning.
+
+### Tables
+
+#### notes
+
+| Column | Type | Description |
+|---|---|---|
+| id | TEXT PRIMARY KEY | UUID |
+| title | TEXT | Note title |
+| file_path | TEXT UNIQUE | Relative path |
+| content_hash | TEXT | Content checksum |
+| created_at | TEXT | Creation timestamp |
+| updated_at | TEXT | Last modification |
+| indexed_at | TEXT | Last indexing |
+
+#### links
+
+| Column | Type | Description |
+|---|---|---|
+| id | INTEGER PRIMARY KEY | Record ID |
+| source_note_id | TEXT | Origin note |
+| target_note_id | TEXT NULL | Resolved target |
+| target_text | TEXT | Original link text |
+| link_type | TEXT | WikiLink or other |
+| heading | TEXT NULL | Optional heading |
+
+#### tags
+
+| Column | Type | Description |
+|---|---|---|
+| id | INTEGER PRIMARY KEY | Tag ID |
+| name | TEXT UNIQUE | Tag name |
+
+#### note_tags
+
+| Column | Type | Description |
+|---|---|---|
+| note_id | TEXT | Note reference |
+| tag_id | INTEGER | Tag reference |
+
+#### settings
+
+| Column | Type | Description |
+|---|---|---|
+| key | TEXT PRIMARY KEY | Setting key |
+| value | TEXT | Serialized value |
+
+#### recent_notes
+
+| Column | Type | Description |
+|---|---|---|
+| note_id | TEXT | Note reference |
+| opened_at | TEXT | Last opened |
+| open_count | INTEGER | Number of openings |
+
+#### aliases
+
+| Column | Type | Description |
+|---|---|---|
+| id | INTEGER PRIMARY KEY | Alias ID |
+| note_id | TEXT | Note reference |
+| alias | TEXT | Alternate note name |
+
+### Database Rules
+
+- Enable foreign keys.
+- Add appropriate indexes.
+- Use transactions for multi-table updates.
+- Implement migrations.
+- Avoid duplicating full Markdown content unnecessarily.
+- Use relative paths for vault files.
+- Handle database corruption gracefully.
+- Rebuild the database index from Markdown files when necessary.
+
+### Database Rebuild
+
+Provide an index rebuilding operation.
+
+The application should be capable of:
+
+1. Opening a vault.
+2. Scanning all Markdown files.
+3. Reading document metadata.
+4. Extracting links and tags.
+5. Rebuilding SQLite indexes.
+6. Reconstructing backlinks and graph relationships.
+
+The original Markdown documents must remain untouched.
+
+---
+
+## Search Engine
+
+Search should operate across the entire vault.
+
+### Search Features
+
+- Search note titles.
+- Search document contents.
+- Search tags.
+- Search aliases.
+- Search exact phrases.
+- Filter by folder.
+- Filter by tag.
+- Filter by date.
+- Show matching content snippets.
+- Highlight matching terms.
+
+Start with SQLite FTS5 if it satisfies initial requirements.
+
+Introduce Tantivy only when the search architecture requires more advanced indexing.
+
+### Search Interface
+
+Support:
+
+- `Ctrl + Shift + F`: Global search.
+- `Ctrl + O`: Quick switcher.
+- Search suggestions.
+- Recent searches.
+- Keyboard navigation.
+
+Search results should open the corresponding note.
+
+---
+
+## Knowledge Graph
+
+The knowledge graph visualizes relationships between notes.
+
+Use petgraph for relationship modeling.
+
+Use a suitable graph rendering solution for the UI.
+
+### Graph Requirements
+
+- Global graph.
+- Local graph.
+- Node representation.
+- Edge representation.
+- Zoom.
+- Pan.
+- Search within graph.
+- Click a node to open its note.
+- Filter by tags.
+- Filter by folders.
+- Highlight connected nodes.
+- Hide isolated nodes.
+
+### Graph Data
+
+Example:
+
+```text
+Rust
+ ├── Ownership
+ │    └── Borrowing
+ ├── Memory Management
+ └── Systems Programming
+```
+
+Graph data must be generated from actual resolved note relationships, not manually maintained UI state.
+
+### Performance
+
+Do not recalculate the complete graph on every UI render.
+
+Cache graph data and update it when relationships change.
+
+For large vaults, consider incremental graph updates.
+
+---
+
+## User Interface Design
+
+The UI should be inspired by Obsidian, but Orynthia must have its own identity.
+
+### Design Philosophy
+
+- Dark theme by default.
+- Clean typography.
+- Minimal visual clutter.
+- Compact navigation.
+- Consistent spacing.
+- Smooth transitions.
+- Keyboard-first navigation.
+- Responsive layouts.
+
+### Main Layout
+
+The primary workspace should contain:
+
+#### Left Sidebar
+
+- Vault selector.
+- File explorer.
+- Folder navigation.
+- Search.
+- Tags.
+- Favorites.
+- Recent notes.
+
+#### Center Workspace
+
+- Document tabs.
+- Markdown editor.
+- Preview.
+- Editor toolbar.
+- Breadcrumb navigation.
+
+#### Right Sidebar
+
+- Backlinks.
+- Outgoing links.
+- Note properties.
+- Tags.
+- Local graph.
+- Related notes.
+
+#### Top Toolbar
+
+- Quick switcher.
+- Search.
+- New note.
+- New folder.
+- Graph view.
+- Settings.
+
+### Workspace Behavior
+
+- Panels must be resizable.
+- Panels should be collapsible.
+- Support multiple open note tabs.
+- Remember the active workspace state.
+- Support split views in a later phase.
+- Restore the last opened note where possible.
+
+### Theme System
+
+Implement:
+
+- Dark theme.
+- Light theme.
+- System theme.
+- Accent color.
+- Editor font size.
+- Editor line width.
+- Sidebar appearance.
+
+Use centralized design tokens rather than hardcoding colors across components.
 
 ---
 
 ## Keyboard Shortcuts
 
-All shortcuts use lowercase notation and can be customized live in **Settings → Hotkeys** (`ctrl+,`) with immediate effect:
+Implement a centralized keyboard shortcut manager.
 
 | Shortcut | Action |
 |---|---|
-| `ctrl+n` | New note |
-| `ctrl+shift+n` | New folder |
-| `ctrl+t` | New tab |
-| `ctrl+s` | Save active note |
-| `ctrl+f` | Find in note |
-| `ctrl+h` | Find & replace in note |
-| `ctrl+shift+f` | Global vault search |
-| `ctrl+o` | Quick switcher |
-| `ctrl+p` | Command palette |
-| `ctrl+e` | Toggle Reading / Source mode |
-| `ctrl+g` | Toggle Knowledge Graph |
-| `ctrl+shift+d` | Open Database Builder (ERD Studio) |
-| `ctrl+shift+a` | Toggle AI Assistant tab |
-| `ctrl+w` | Close current tab |
-| `ctrl+tab` / `ctrl+shift+tab` | Next / Previous tab |
-| `ctrl+1..9` | Switch to tab 1–9 |
-| `ctrl+\` / `ctrl+shift+\` | Toggle Left / Right panel |
-| `alt+left` / `alt+right` | Navigate back / forward |
-| `alt+g` / `alt+z` | Go to line / Toggle word wrap |
-| `ctrl+=` / `ctrl+-` / `ctrl+0` | Zoom in / out / reset |
-| `ctrl+a` | Select all |
-| `ctrl+z` / `ctrl+y` | Undo / Redo |
-| `ctrl+x` / `ctrl+c` / `ctrl+v` | Cut / Copy / Paste |
-| `ctrl+enter` | Commit inline block edit |
-| `ctrl+,` | Open Settings |
+| Ctrl + N | New note |
+| Ctrl + Shift + N | New folder |
+| Ctrl + O | Quick switcher |
+| Ctrl + P | Command palette |
+| Ctrl + Shift + F | Global search |
+| Ctrl + S | Save note |
+| Ctrl + W | Close current tab |
+| Ctrl + Tab | Next tab |
+| Ctrl + Shift + Tab | Previous tab |
+| Ctrl + E | Toggle editor/preview |
+| Ctrl + , | Settings |
+
+Allow future customization of shortcuts.
 
 ---
 
-## Architecture & Tech Stack
+## Attachments Management
 
-Orynthia is organized as a modular Rust workspace:
+Support local attachments.
 
-```text
-knowledge_base_editor/
-├── crates/
-│   ├── mindvault-core/      # Vault scanning, Markdown/YAML/Canvas/PDF/Graph/AI core logic
-│   └── mindvault-storage/   # Local vault index (.oryntia/), search, settings & workspace state
-└── packages/
-    ├── desktop/             # Dioxus Desktop application (orynthia)
-    ├── ui/                  # Shared Tailwind & shadcn-style UI components and SVG icons
-    ├── web/                 # Web platform target
-    └── mobile/              # Mobile platform target
+Initially support:
+
+- PNG.
+- JPG.
+- JPEG.
+- SVG.
+- GIF.
+- WEBP.
+- PDF.
+- TXT.
+
+The attachment manager should:
+
+- Import files into a vault.
+- Generate relative paths.
+- Insert Markdown image references.
+- Prevent accidental overwrites.
+- Support attachment previews.
+- Track unused attachments in a future cleanup tool.
+
+Example:
+
+```markdown
+![Architecture](../Attachments/images/architecture.png)
 ```
 
-- **Language & UI**: Rust + Dioxus 0.7 + Tailwind CSS
-- **Markdown & Graph**: `pulldown-cmark`, `petgraph`
-- **PDF Editing**: `lopdf`
-- **Async & Filesystem**: `tokio`, `walkdir`, `serde`
+Do not store large binary attachments inside SQLite.
 
 ---
 
-## Documentation
+## Filesystem Monitoring
 
-See the full **[User Guide](docs/user-guide.md)** for step-by-step instructions on writing Markdown, mathematical functions (`$...$` / `$$...$$`), Mermaid diagrams, WikiLinks, Canvas embeds, Database Builder (SQL / PostgreSQL / Mongoose), PDF annotations, and the AI Assistant.
+Use the `notify` crate to monitor vault changes.
+
+The watcher should detect:
+
+- New Markdown files.
+- Modified Markdown files.
+- Renamed files.
+- Deleted files.
+- New folders.
+- External edits.
+
+When a change occurs:
+
+1. Identify the affected document.
+2. Read the updated file.
+3. Recalculate its metadata.
+4. Extract links and tags.
+5. Update database indexes.
+6. Refresh affected UI components.
+
+Implement event debouncing to avoid duplicate operations.
+
+Do not overwrite external modifications with stale editor content.
+
+Handle concurrent file modifications safely.
 
 ---
 
-## License
+## Daily Notes and Templates
 
-Licensed under the **MIT License**.
+These features should be implemented after the core note system is stable.
+
+### Daily Notes
+
+Example:
+
+```text
+Daily/
+├── 2026-12-22.md
+├── 2026-12-23.md
+└── 2026-12-24.md
+```
+
+Daily note template:
+
+```markdown
+# {{date}}
+
+## Tasks
+
+- [ ] 
+
+## Notes
+
+## Thoughts
+
+## References
+```
+
+### Templates
+
+Allow users to create reusable templates.
+
+Template variables should include:
+
+- Date.
+- Time.
+- Title.
+- Current folder.
+
+Allow users to select a template when creating a note.
+
+---
+
+## Plugin Architecture
+
+Do not implement plugins during the initial development phases.
+
+However, the architecture should allow future extensibility.
+
+Possible plugin features:
+
+- Custom commands.
+- Custom panels.
+- Markdown extensions.
+- Editor extensions.
+- Custom themes.
+- Integrations.
+- Automated workflows.
+
+Evaluate a safe plugin execution model before supporting third-party code.
+
+Do not execute arbitrary plugin code with unrestricted filesystem access.
+
+---
+
+## Backup and Synchronization
+
+### Backup
+
+Implement local backup first.
+
+Requirements:
+
+- Export a vault.
+- Create ZIP backups.
+- Restore a backup.
+- Preserve folder structure.
+- Preserve attachments.
+- Validate backup integrity.
+
+### Synchronization
+
+Synchronization is a future feature.
+
+Potential methods:
+
+- Local folder synchronization.
+- Git-based synchronization.
+- WebDAV.
+- Optional cloud synchronization.
+
+Synchronization must not be required for normal operation.
+
+Conflict resolution must be designed before implementing multi-device sync.
+
+---
+
+## Development Roadmap
+
+Implement the project in the following phases.
+
+### Phase 1 — Foundation
+
+- [ ] Create Rust workspace.
+- [ ] Configure Dioxus desktop.
+- [ ] Configure Tailwind CSS.
+- [ ] Create application entry point.
+- [ ] Build primary application layout.
+- [ ] Implement sidebar.
+- [ ] Implement editor workspace placeholder.
+- [ ] Implement theme system.
+- [ ] Build application navigation.
+
+**Completion criteria:** Application starts successfully and displays the complete basic workspace.
+
+### Phase 2 — Vault Management
+
+- [ ] Create vault.
+- [ ] Open existing vault.
+- [ ] Switch vault.
+- [ ] Scan directories.
+- [ ] Display folder tree.
+- [ ] Display Markdown documents.
+- [ ] Create folders.
+- [ ] Create Markdown notes.
+- [ ] Rename notes.
+- [ ] Delete notes safely.
+
+**Completion criteria:** Users can manage a real local Markdown vault.
+
+### Phase 3 — Markdown Engine
+
+- [ ] Implement Markdown parsing.
+- [ ] Implement Markdown preview.
+- [ ] Support common Markdown syntax.
+- [ ] Implement source editing.
+- [ ] Implement hybrid editor behavior.
+- [ ] Implement autosave.
+- [ ] Implement undo and redo.
+- [ ] Implement editor keyboard shortcuts.
+
+**Completion criteria:** Users can comfortably create and edit Markdown documents.
+
+### Phase 4 — Database and Indexing
+
+- [ ] Create SQLite schema.
+- [ ] Implement migrations.
+- [ ] Implement repositories.
+- [ ] Index notes.
+- [ ] Extract metadata.
+- [ ] Extract tags.
+- [ ] Detect file changes.
+- [ ] Rebuild indexes.
+
+**Completion criteria:** Database indexes remain consistent with the Markdown vault.
+
+### Phase 5 — WikiLinks and Backlinks
+
+- [ ] Implement WikiLink parsing.
+- [ ] Implement link resolution.
+- [ ] Implement unresolved links.
+- [ ] Implement note aliases.
+- [ ] Implement heading links.
+- [ ] Implement backlinks.
+- [ ] Implement outgoing links.
+- [ ] Handle note renaming.
+
+**Completion criteria:** Notes can reference one another reliably.
+
+### Phase 6 — Search and Graph
+
+- [ ] Implement global search.
+- [ ] Implement search filtering.
+- [ ] Implement quick switcher.
+- [ ] Implement graph data model.
+- [ ] Implement global graph.
+- [ ] Implement local graph.
+- [ ] Implement graph interactions.
+- [ ] Optimize graph rendering.
+
+**Completion criteria:** Users can discover and visualize relationships between notes.
+
+### Phase 7 — Productivity Features
+
+- [ ] Daily notes.
+- [ ] Templates.
+- [ ] Favorites.
+- [ ] Recent notes.
+- [ ] Command palette.
+- [ ] Attachment manager.
+- [ ] Multiple tabs.
+- [ ] Split views.
+
+**Completion criteria:** Orynthia becomes a practical daily knowledge management tool.
+
+### Phase 8 — Cross-platform and Distribution
+
+- [ ] Windows build.
+- [ ] Linux build.
+- [ ] Android architecture adaptation.
+- [ ] Web architecture adaptation.
+- [ ] Backup and restore.
+- [ ] Performance testing.
+- [ ] Accessibility improvements.
+- [ ] Installer generation.
+- [ ] Release documentation.
+
+**Completion criteria:** Application is ready for distribution on supported platforms.
+
+---
+
+## AI Coding Agent Instructions
+
+These instructions are mandatory for any AI agent working on Orynthia.
+
+### 20.1 Development Behavior
+
+1. Read this document before modifying the project.
+2. Inspect the existing repository before creating or changing files.
+3. Understand the existing architecture.
+4. Follow the established workspace structure.
+5. Implement one development phase at a time.
+6. Do not skip foundational phases.
+7. Do not generate the entire application in one response.
+8. Avoid unnecessary abstractions.
+9. Prefer readable and maintainable Rust code.
+10. Explain important architectural decisions.
+11. Keep documentation synchronized with implementation.
+
+### 20.2 Code Quality
+
+- Use Rust ownership and borrowing correctly.
+- Avoid unnecessary cloning.
+- Avoid excessive use of `Arc<Mutex<_>>`.
+- Handle errors properly.
+- Avoid unnecessary `unwrap()` and `expect()` in production code.
+- Use appropriate error types.
+- Keep functions focused.
+- Keep UI components small.
+- Separate application state from business logic.
+- Use asynchronous operations where they are beneficial.
+- Avoid blocking the UI thread with filesystem or database operations.
+
+### 20.3 Dependency Management
+
+Before adding a dependency:
+
+1. Explain why it is needed.
+2. Check whether an existing dependency provides the functionality.
+3. Check compatibility with the selected Rust toolchain.
+4. Prefer actively maintained libraries.
+5. Avoid redundant dependencies.
+
+Do not introduce a dependency simply because it appears in this specification. Select dependencies based on actual implementation requirements.
+
+### 20.4 Testing
+
+Every important core feature must have tests.
+
+Prioritize:
+
+- Vault operations.
+- Markdown parsing.
+- WikiLink extraction.
+- Link resolution.
+- Backlink generation.
+- Note indexing.
+- Database migrations.
+- Search.
+- Filesystem synchronization.
+
+Use temporary directories for filesystem tests.
+
+Do not use a real user vault for automated tests.
+
+### 20.5 Error Handling
+
+Never silently ignore:
+
+- Failed file writes.
+- Failed database operations.
+- Invalid Markdown metadata.
+- Missing documents.
+- Filesystem permission errors.
+- Database corruption.
+- Concurrent modification conflicts.
+
+Provide meaningful error messages to the UI.
+
+### 20.6 Git Workflow
+
+- Commit logically separated changes.
+- Do not commit generated build artifacts.
+- Keep secrets out of Git.
+- Maintain `.gitignore`.
+- Avoid unrelated refactoring during feature implementation.
+
+---
+
+## Definition of Done
+
+Orynthia should eventually satisfy the following requirements:
+
+- Users can create and open local vaults.
+- Notes are stored as standard Markdown files.
+- Markdown content can be edited and previewed.
+- WikiLinks connect notes.
+- Backlinks update automatically.
+- Search works across the entire vault.
+- Tags can organize notes.
+- Graph view displays actual relationships.
+- External file changes are detected.
+- The database can be rebuilt from Markdown files.
+- The application works without internet access.
+- User documents remain portable.
+- The architecture supports desktop, Android, and web.
+- The application is maintainable and extensible.
+
+**Final architectural principle:**
+
+Orynthia is not a database application that happens to export Markdown. It is a Markdown-first knowledge management application with an intelligent indexing and relationship engine built around it.

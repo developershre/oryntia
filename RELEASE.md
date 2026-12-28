@@ -26,7 +26,7 @@ Instead of wrapping a Chromium/Node.js Electron runtime and relying on fragile t
 
 ## Complete Feature Overview
 
-### 1. Local-First Vaults, Indexing & Search (`mindvault-core` + `mindvault-storage`)
+### 1. Local-First Vaults, Indexing & Search (`orynthia-core` + `orynthia-storage`)
 - **Plain-File Source of Truth**: Notes (`.md`), whiteboards (`.canvas` JSON), and database schemas (`.dbschema` / `.erd` JSON) live directly in your local vault folder alongside YAML, JSON, CSV, source code, images, audio, video, and PDFs.
 - **Fast `.oryntia/` Metadata & Index**: Stores compact local state (`index.bin`, `index.json`, `workspace.json`, `app.json`, `appearance.json`, `core-plugins.json`) with `content_hash` change detection, backlinks, outgoing links, tag counts, aliases, recent notes, and bookmarks—with zero external server or cloud account required.
 - **Live Filesystem Watcher**: `notify`-powered recursive watcher with 350ms debounced refreshes keeps the file tree, search index, tags, and active document synced with external edits.

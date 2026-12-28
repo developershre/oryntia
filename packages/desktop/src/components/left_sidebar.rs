@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use dioxus::desktop::use_window;
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
-use mindvault_core::VaultNode;
+use orynthia_core::VaultNode;
 use ui::components::ui::badge::{Badge, BadgeVariant};
 use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};
 use ui::components::ui::context_menu::{
@@ -67,7 +67,11 @@ pub fn LeftSidebar() -> Element {
                 aside {
                 "data-print-hide": "true",
                 style: "width: {width}px;",
-                class: "shrink-0 border-r border-sidebar-border bg-sidebar text-sidebar-foreground flex flex-col min-h-0 select-none",
+                class: if resizing {
+                    "shrink-0 border-r border-sidebar-border bg-sidebar text-sidebar-foreground flex flex-col min-h-0 select-none"
+                } else {
+                    "shrink-0 border-r border-sidebar-border bg-sidebar text-sidebar-foreground flex flex-col min-h-0 select-none transition-[width] duration-200 ease-out"
+                },
             // Panel body
             match active {
                 LeftPanel::Explorer => {

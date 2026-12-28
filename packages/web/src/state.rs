@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 
 use dioxus::prelude::*;
-use mindvault_core::db_builder::DbSchemaDocument;
-use mindvault_core::{parse_document_blocks, BlockKind, CanvasDocument, DocumentKind, InlineSpan};
+use orynthia_core::db_builder::DbSchemaDocument;
+use orynthia_core::{parse_document_blocks, BlockKind, CanvasDocument, DocumentKind, InlineSpan};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,10 +116,10 @@ pub struct WebState {
 
 fn starter_notes() -> Vec<WebNote> {
     let mut canvas_doc = CanvasDocument::default();
-    let a = mindvault_core::CanvasNode::new(
+    let a = orynthia_core::CanvasNode::new(
         "n1".into(),
-        mindvault_core::CanvasNodeKind::Shape {
-            shape: mindvault_core::VectorShape::RoundedRect,
+        orynthia_core::CanvasNodeKind::Shape {
+            shape: orynthia_core::VectorShape::RoundedRect,
             label: "Orynthia Web".into(),
         },
         80.0,
@@ -127,10 +127,10 @@ fn starter_notes() -> Vec<WebNote> {
         180.0,
         80.0,
     );
-    let b = mindvault_core::CanvasNode::new(
+    let b = orynthia_core::CanvasNode::new(
         "n2".into(),
-        mindvault_core::CanvasNodeKind::Shape {
-            shape: mindvault_core::VectorShape::Ellipse,
+        orynthia_core::CanvasNodeKind::Shape {
+            shape: orynthia_core::VectorShape::Ellipse,
             label: "Vector Canvas".into(),
         },
         360.0,
@@ -139,23 +139,23 @@ fn starter_notes() -> Vec<WebNote> {
         90.0,
     );
     let (fs, ts) = CanvasDocument::auto_sides(&a, &b);
-    let edge = mindvault_core::CanvasEdge::new_connected(
+    let edge = orynthia_core::CanvasEdge::new_connected(
         "e1".into(),
         "n1".into(),
         fs,
         "n2".into(),
         ts,
-        mindvault_core::ArrowKind::End,
-        mindvault_core::EdgeStyle::Curved,
+        orynthia_core::ArrowKind::End,
+        orynthia_core::EdgeStyle::Curved,
     );
     canvas_doc.nodes.push(a);
     canvas_doc.nodes.push(b);
     canvas_doc.edges.push(edge);
 
     let default_schema = DbSchemaDocument::default();
-    canvas_doc.nodes.push(mindvault_core::CanvasNode::new(
+    canvas_doc.nodes.push(orynthia_core::CanvasNode::new(
         "n3".into(),
-        mindvault_core::CanvasNodeKind::File {
+        orynthia_core::CanvasNodeKind::File {
             file: "Welcome.md".into(),
         },
         80.0,
@@ -163,9 +163,9 @@ fn starter_notes() -> Vec<WebNote> {
         300.0,
         220.0,
     ));
-    canvas_doc.nodes.push(mindvault_core::CanvasNode::new(
+    canvas_doc.nodes.push(orynthia_core::CanvasNode::new(
         "n4".into(),
-        mindvault_core::CanvasNodeKind::Schema {
+        orynthia_core::CanvasNodeKind::Schema {
             title: default_schema.name.clone(),
             engine: "postgres".into(),
             code: default_schema.generate_code(),
@@ -188,7 +188,7 @@ fn starter_notes() -> Vec<WebNote> {
             path: "Architecture.md".into(),
             title: "Architecture".into(),
             kind: DocumentKind::Markdown,
-            content: "---\ntags:\n  - rust\n  - architecture\n---\n\n# Architecture\n\nOrynthia shares `mindvault-core` across Desktop and Web:\n\n- [x] **Markdown & YAML Engine** powered by `pulldown-cmark`\n- [x] **Vector Canvas Engine** built from scratch in Rust\n- [x] **Visual Database Builder** for SQL, PostgreSQL & MongoDB\n- [x] **Live WikiLinks & Backlinks** computed across your vault\n\nBack to [[Welcome]].\n".into(),
+            content: "---\ntags:\n  - rust\n  - architecture\n---\n\n# Architecture\n\nOrynthia shares `orynthia-core` across Desktop and Web:\n\n- [x] **Markdown & YAML Engine** powered by `pulldown-cmark`\n- [x] **Vector Canvas Engine** built from scratch in Rust\n- [x] **Visual Database Builder** for SQL, PostgreSQL & MongoDB\n- [x] **Live WikiLinks & Backlinks** computed across your vault\n\nBack to [[Welcome]].\n".into(),
         },
         WebNote {
             path: "Notes/Ideas.md".into(),
@@ -469,7 +469,7 @@ impl WebState {
 
     pub fn add_node_to_active_canvas(
         &mut self,
-        kind: mindvault_core::CanvasNodeKind,
+        kind: orynthia_core::CanvasNodeKind,
         width: f64,
         height: f64,
     ) {
@@ -497,7 +497,7 @@ impl WebState {
         let mut doc = CanvasDocument::from_json(&cur.content);
         let offset = (doc.nodes.len() as f64) * 28.0;
         let id = format!("node_{}", doc.nodes.len() + 1);
-        let node = mindvault_core::CanvasNode::new(
+        let node = orynthia_core::CanvasNode::new(
             id,
             kind,
             120.0 + offset,

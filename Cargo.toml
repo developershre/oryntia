@@ -1,8 +1,8 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/mindvault-core",
-    "crates/mindvault-storage",
+    "crates/orynthia-core",
+    "crates/orynthia-storage",
     "packages/ui",
     "packages/web",
     "packages/desktop",

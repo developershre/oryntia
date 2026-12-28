@@ -29,17 +29,21 @@ impl ButtonVariant {
     /// The variant's color and hover classes.
     pub const fn class(self) -> &'static str {
         match self {
-            Self::Primary => "bg-primary text-primary-foreground hover:bg-primary/90",
-            Self::Secondary => "bg-secondary text-secondary-foreground hover:bg-secondary/80",
+            Self::Primary => "bg-primary text-primary-foreground shadow-xs hover:bg-primary/90",
+            Self::Secondary => {
+                "bg-secondary text-secondary-foreground shadow-xs hover:bg-secondary/80"
+            }
             Self::Destructive => {
-                "bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                "bg-destructive text-destructive-foreground shadow-xs hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40"
             }
-            Self::Outline => "border border-input bg-background hover:bg-accent",
-            Self::Ghost => "bg-transparent hover:bg-accent",
-            Self::Link => {
-                "bg-transparent text-foreground decoration-primary underline-offset-4 hover:underline"
+            Self::Outline => {
+                "border border-input bg-background shadow-xs hover:bg-accent hover:text-accent-foreground dark:bg-input/30 dark:hover:bg-input/50"
             }
-            Self::Soft => "bg-primary/10 text-foreground hover:bg-primary/20",
+            Self::Ghost => {
+                "bg-transparent hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50"
+            }
+            Self::Link => "bg-transparent text-primary underline-offset-4 hover:underline",
+            Self::Soft => "bg-primary/10 text-primary hover:bg-primary/20",
             Self::Dash => {
                 "border border-dashed border-input bg-background text-foreground hover:bg-accent"
             }
@@ -82,7 +86,7 @@ impl ButtonSize {
     }
 }
 
-const BUTTON_BASE_CLASS: &str = "inline-flex items-center justify-center rounded-md font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50";
+const BUTTON_BASE_CLASS: &str = "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md font-medium transition-all duration-150 ease-out active:scale-[0.98] shrink-0 outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50";
 const BUTTON_SPINNER_CLASS: &str = "me-2 inline-block size-4 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent";
 const BUTTON_COMPACT_SPINNER_CLASS: &str = "me-1.5 inline-block size-3 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent";
 

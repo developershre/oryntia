@@ -11,9 +11,9 @@ use super::root_state::{Controllable, use_controllable, use_root_context};
 use super::utils::{classes, merge_classes};
 use dioxus::prelude::*;
 
-const SELECT_TRIGGER_BASE_CLASS: &str = "flex h-10 w-full items-center justify-between rounded-md border bg-background px-3.5 py-2.5 text-sm text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50";
+const SELECT_TRIGGER_BASE_CLASS: &str = "flex h-10 w-full items-center justify-between gap-2 rounded-md border bg-transparent dark:bg-input/30 px-3.5 py-2.5 text-sm text-foreground shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50";
 const SELECT_VALUE_BASE_CLASS: &str = "truncate";
-const SELECT_CONTENT_BASE_CLASS: &str = "z-50 max-h-96 min-w-[max(8rem,var(--dxui-anchor-width,0px))] overflow-hidden rounded-md border border-border bg-popover p-1.5 text-popover-foreground shadow-md";
+const SELECT_CONTENT_BASE_CLASS: &str = "z-50 max-h-96 min-w-[max(8rem,var(--dxui-anchor-width,0px))] overflow-hidden rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-md";
 const SELECT_GROUP_BASE_CLASS: &str = "p-1";
 const SELECT_LABEL_BASE_CLASS: &str = "px-2.5 py-1.5 text-xs font-medium text-muted-foreground";
 // A selected option shows a check mark at the inline end, so it stays

@@ -1,7 +1,7 @@
 use dioxus::desktop::{use_window, DesktopContext, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
-use mindvault_core::{AiProviderConfig, ApiProtocol, VaultInfo};
-use mindvault_storage::{VaultDatabase, VaultStats};
+use orynthia_core::{AiProviderConfig, ApiProtocol, VaultInfo};
+use orynthia_storage::{VaultDatabase, VaultStats};
 use tokio::sync::mpsc::UnboundedSender;
 use ui::components::ui::badge::{Badge, BadgeVariant};
 use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};

@@ -10,7 +10,7 @@ All your notes (`.md`), canvases (`.canvas`), database schemas (`.dbschema` / `.
 
 ### Opening or Creating a Vault
 - **Open Vault / Switch Vault**: Click **Open Vault** on the **New Tab** launcher or in the top-left app menu.
-- A vault is any local folder on your computer. Orynthia stores workspace metadata and search indexes inside `.mindvault/` while keeping your `.md` and `.canvas` files untouched and portable.
+- A vault is any local folder on your computer. Orynthia stores workspace metadata and search indexes inside `.orynthia/` while keeping your `.md` and `.canvas` files untouched and portable.
 
 ### Workspace Layout
 - **Top Titlebar**:

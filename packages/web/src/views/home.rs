@@ -1,5 +1,5 @@
 use dioxus::prelude::*;
-use mindvault_core::{parse_document_blocks, BlockKind, DocumentKind};
+use orynthia_core::{parse_document_blocks, BlockKind, DocumentKind};
 use ui::components::ui::badge::{Badge, BadgeVariant};
 use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};
 use ui::components::ui::dialog::{
@@ -564,7 +564,7 @@ pub fn Home() -> Element {
                                                         title: "Add this note to Canvas",
                                                         onclick: move |_| {
                                                             state.add_node_to_active_canvas(
-                                                                mindvault_core::CanvasNodeKind::File { file: note_rel.clone() },
+                                                                orynthia_core::CanvasNodeKind::File { file: note_rel.clone() },
                                                                 300.0,
                                                                 220.0,
                                                             );

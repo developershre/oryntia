@@ -77,7 +77,7 @@ impl BadgeSize {
     }
 }
 
-const BADGE_BASE_CLASS: &str = "inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-semibold transition-colors";
+const BADGE_BASE_CLASS: &str = "inline-flex items-center justify-center gap-1 whitespace-nowrap shrink-0 w-fit rounded-md border px-2.5 py-0.5 text-xs font-medium transition-[color,box-shadow] overflow-hidden";
 const BADGE_CORE_CLASS: &str = "inline-flex items-center border font-semibold transition-colors";
 
 const fn badge_tone_class(variant: BadgeVariant, style: BadgeStyle) -> &'static str {

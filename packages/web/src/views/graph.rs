@@ -1,7 +1,7 @@
 use std::f64::consts::TAU;
 
 use dioxus::prelude::*;
-use mindvault_core::DocumentKind;
+use orynthia_core::DocumentKind;
 use ui::icons::{ArrowLeftIcon, CloseIcon, NetworkIcon, SettingsIcon};
 
 use crate::state::{ActivePage, WebState};

@@ -1,12 +1,13 @@
 use dioxus::prelude::*;
-use mindvault_core::canvas::{
+use orynthia_core::canvas::{
     edge_svg_path, smooth_svg_path, ArrowKind, CanvasDocument, CanvasNode, CanvasNodeKind, Rect,
     Vec2, VectorShape,
 };
-use mindvault_core::{
+use orynthia_core::{
     parse_document_blocks, parse_inline_line, BlockKind, DocumentBlock, DocumentKind, InlineSpan,
     YamlEntry,
 };
+use ui::components::ui::alert::{Alert, AlertDescription};
 use ui::components::ui::badge::{Badge, BadgeVariant};
 use ui::components::ui::scroll_area::{ScrollArea, ScrollAreaOrientation, ScrollAreaViewport};
 use ui::components::ui::separator::Separator;
@@ -100,9 +101,9 @@ pub fn DocumentView() -> Element {
                         } else {
                             width_style.clone()
                         },
-                        class: "w-full mx-auto px-10 py-8 flex-1 flex flex-col min-h-0",
+                        class: "w-full mx-auto px-12 py-10 flex-1 flex flex-col min-h-0",
                         if !page_title.is_empty() {
-                            h1 { class: "text-3xl font-bold tracking-tight text-foreground mb-4 select-text",
+                            h1 { class: "text-3xl font-bold tracking-tight text-foreground mb-5 select-text",
                                 "{page_title}"
                             }
                         }
@@ -214,16 +215,18 @@ pub fn DocumentView() -> Element {
                         div {
                             "data-print-note": "true",
                             style: "{width_style} font-size: {font_size}px;",
-                            class: "px-10 py-8 mx-auto min-h-full w-full min-w-0 flex flex-col break-words [overflow-wrap:anywhere]",
+                            class: "px-12 py-10 mx-auto min-h-full w-full min-w-0 flex flex-col break-words [overflow-wrap:anywhere]",
                             if !editable {
-                                div { class: "mb-4 flex items-center justify-between rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground",
-                                    span { "PDF document converted to text preview (read-only)." }
+                                Alert { class: "mb-4 flex items-center justify-between bg-muted/40 px-3.5 py-2.5 text-xs text-muted-foreground",
+                                    AlertDescription { class: "text-xs",
+                                        "PDF document converted to text preview (read-only)."
+                                    }
                                     Badge { variant: BadgeVariant::Outline, class: "text-[10px]", "PDF" }
                                 }
                             }
 
                             if !page_title.is_empty() {
-                                h1 { class: "text-3xl font-bold tracking-tight text-foreground mb-4 select-text",
+                                h1 { class: "text-3xl font-bold tracking-tight text-foreground mb-5 select-text",
                                     "{page_title}"
                                 }
                             }
@@ -3279,7 +3282,7 @@ fn CanvasEmbedFrame(target: String) -> Element {
     }
 }
 
-fn edge_end_point(doc: &CanvasDocument, edge: &mindvault_core::canvas::CanvasEdge) -> (f64, f64) {
+fn edge_end_point(doc: &CanvasDocument, edge: &orynthia_core::canvas::CanvasEdge) -> (f64, f64) {
     if let Some(p) = edge.to_pos {
         return (p.x, p.y);
     }
@@ -3591,20 +3594,20 @@ fn render_canvas_embed_node(node: &CanvasNode, dark: bool) -> Element {
         }
         CanvasNodeKind::Schema { title, engine, code } => {
             let db_engine = match engine.to_ascii_lowercase().as_str() {
-                "sql" | "sqlite" => mindvault_core::db_builder::DbEngine::Sql,
-                "mongodb" | "mongo" => mindvault_core::db_builder::DbEngine::MongoDb,
-                _ => mindvault_core::db_builder::DbEngine::Postgres,
+                "sql" | "sqlite" => orynthia_core::db_builder::DbEngine::Sql,
+                "mongodb" | "mongo" => orynthia_core::db_builder::DbEngine::MongoDb,
+                _ => orynthia_core::db_builder::DbEngine::Postgres,
             };
-            let parsed_doc = mindvault_core::db_builder::DbSchemaDocument {
+            let parsed_doc = orynthia_core::db_builder::DbSchemaDocument {
                 name: title.clone(),
                 engine: db_engine,
                 tables: Vec::new(),
             };
             let parsed = parsed_doc.parse_from_code(code).document;
             let accent = match db_engine {
-                mindvault_core::db_builder::DbEngine::Postgres => if dark { "#38bdf8" } else { "#0284c7" },
-                mindvault_core::db_builder::DbEngine::Sql => if dark { "#818cf8" } else { "#4f46e5" },
-                mindvault_core::db_builder::DbEngine::MongoDb => if dark { "#34d399" } else { "#059669" },
+                orynthia_core::db_builder::DbEngine::Postgres => if dark { "#38bdf8" } else { "#0284c7" },
+                orynthia_core::db_builder::DbEngine::Sql => if dark { "#818cf8" } else { "#4f46e5" },
+                orynthia_core::db_builder::DbEngine::MongoDb => if dark { "#34d399" } else { "#059669" },
             };
             let card_bg = if dark { "#0f1117" } else { "#f4f6fa" };
             let card_border = if dark { "#2c2c35" } else { "#cbd5e1" };
@@ -3730,10 +3733,10 @@ fn SchemaEmbedCard(target: String) -> Element {
     let resolved_db = state.resolve_database_link(&target);
     let schema = if let Some((ref rel_path, _)) = resolved_db {
         if (state.active_note_path)().as_ref() == Some(rel_path) {
-            mindvault_core::db_builder::DbSchemaDocument::from_json(&(state.active_note_content)())
+            orynthia_core::db_builder::DbSchemaDocument::from_json(&(state.active_note_content)())
         } else if let Some(info) = (state.vault)() {
             std::fs::read_to_string(info.root_path.join(rel_path))
-                .map(|raw| mindvault_core::db_builder::DbSchemaDocument::from_json(&raw))
+                .map(|raw| orynthia_core::db_builder::DbSchemaDocument::from_json(&raw))
                 .unwrap_or_else(|_| (state.db_schema)())
         } else {
             (state.db_schema)()

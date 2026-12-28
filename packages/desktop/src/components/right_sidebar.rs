@@ -1,10 +1,11 @@
 use dioxus::prelude::*;
-use mindvault_core::{parse_document_blocks, BlockKind};
+use orynthia_core::{parse_document_blocks, BlockKind};
 use ui::components::ui::badge::{Badge, BadgeVariant};
 use ui::components::ui::context_menu::{
     ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator,
     ContextMenuTrigger,
 };
+use ui::components::ui::empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia};
 use ui::components::ui::scroll_area::{ScrollArea, ScrollAreaOrientation, ScrollAreaViewport};
 use ui::icons::NetworkIcon;
 
@@ -57,16 +58,26 @@ pub fn RightSidebar() -> Element {
             aside {
                 "data-print-hide": "true",
                 style: "width: {width}px;",
-                class: "shrink-0 border-l border-sidebar-border bg-sidebar text-sidebar-foreground flex flex-col min-h-0 select-none",
+                class: if resizing {
+                    "shrink-0 border-l border-sidebar-border bg-sidebar text-sidebar-foreground flex flex-col min-h-0 select-none"
+                } else {
+                    "shrink-0 border-l border-sidebar-border bg-sidebar text-sidebar-foreground flex flex-col min-h-0 select-none transition-[width] duration-200 ease-out"
+                },
 
                 // Panel body (panel selector tabs live in the titlebar)
                 if active == RightPanel::Assistant {
                     AssistantChat { compact: true }
                 } else if active_note.is_none() {
-                    div { class: "flex-1 p-4 flex flex-col items-center justify-center text-center gap-2 min-h-0 overflow-hidden",
-                        NetworkIcon { size: 18, class: "text-muted-foreground/70" }
-                        p { class: "text-sm text-muted-foreground leading-relaxed max-w-48",
-                            "Open a document to inspect backlinks, links, tags, and outline."
+                    div { class: "flex-1 p-4 flex items-center justify-center min-h-0 overflow-hidden",
+                        Empty { class: "border-none p-4",
+                            EmptyHeader {
+                                EmptyMedia {
+                                    NetworkIcon { size: 18, class: "text-muted-foreground/70" }
+                                }
+                                EmptyDescription { class: "text-sm max-w-48",
+                                    "Open a document to inspect backlinks, links, tags, and outline."
+                                }
+                            }
                         }
                     }
                 } else {

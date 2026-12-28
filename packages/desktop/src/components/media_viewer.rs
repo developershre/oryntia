@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use dioxus::prelude::*;
-use mindvault_core::DocumentKind;
+use orynthia_core::DocumentKind;
 
 use crate::state::WorkspaceState;
 

@@ -1,5 +1,5 @@
 use dioxus::prelude::*;
-use mindvault_core::db_builder::{
+use orynthia_core::db_builder::{
     DbColumn, DbEngine, DbSchemaDocument, DbTable, ERD_PALETTE, FieldType, SchemaDiagnostic,
 };
 use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};
@@ -29,7 +29,7 @@ pub fn DbBuilderView() -> Element {
     let active_path = (state.active_note_path)();
     let active_kind = (state.active_doc_kind)();
     let is_db_file = active_path.is_some()
-        && active_kind == mindvault_core::DocumentKind::Database;
+        && active_kind == orynthia_core::DocumentKind::Database;
 
     if is_db_file && loaded_db_path() != active_path {
         loaded_db_path.set(active_path.clone());
@@ -53,7 +53,7 @@ pub fn DbBuilderView() -> Element {
         let s = (state.db_schema)();
         let ap = (state.active_note_path)();
         let ak = (state.active_doc_kind)();
-        if ap.is_some() && ak == mindvault_core::DocumentKind::Database && (loaded_db_path)() == ap {
+        if ap.is_some() && ak == orynthia_core::DocumentKind::Database && (loaded_db_path)() == ap {
             let next_json = s.to_json();
             if (state.active_note_content)() != next_json {
                 state.active_note_content.set(next_json);
@@ -192,10 +192,10 @@ pub fn DbBuilderView() -> Element {
                 resizing_code.set(None);
             },
 
-            // Top Professional Toolbar (aligned with h-10 shadcn header pattern)
-            div { class: "h-10 shrink-0 px-4 bg-background flex items-center justify-between gap-3",
+            // Top Professional Toolbar
+            div { class: "h-12 shrink-0 px-5 bg-background flex items-center justify-between gap-4",
                 div { class: "flex items-center gap-3 min-w-0",
-                    div { class: "flex items-center gap-1.5",
+                    div { class: "flex items-center gap-2",
                         span { class: "h-2 w-2 rounded-full bg-primary" }
                         span { class: "text-xs font-semibold tracking-wide text-foreground",
                             "ERD Studio"
@@ -206,7 +206,7 @@ pub fn DbBuilderView() -> Element {
                             r#type: "text",
                             value: "{schema.name}",
                             placeholder: "database_name",
-                            class: "h-7 w-40 rounded-md border border-border bg-background px-2.5 text-xs font-mono text-foreground focus:outline-none focus:border-primary",
+                            class: "h-8 w-44 rounded-lg bg-muted/50 px-3.5 text-xs font-mono text-foreground focus:outline-none focus:bg-muted/80 focus:ring-2 focus:ring-ring transition-all",
                             oninput: move |e| {
                                 let mut s = (state.db_schema)();
                                 s.name = e.value();
@@ -218,14 +218,14 @@ pub fn DbBuilderView() -> Element {
                         }
                     }
                     // Engine Switcher (converts schema to target dialect)
-                    div { class: "inline-flex items-center rounded-md border border-border bg-background p-0.5 gap-0.5",
+                    div { class: "inline-flex items-center rounded-lg bg-muted/50 p-1 gap-1",
                         for eng in DbEngine::ALL {
                             button {
                                 r#type: "button",
                                 class: if schema.engine == eng {
-                                    "px-2.5 py-1 rounded text-xs font-medium bg-primary text-primary-foreground cursor-pointer transition-colors"
+                                    "px-3 py-1 rounded-md text-xs font-medium bg-background text-foreground shadow-xs cursor-pointer transition-all duration-150"
                                 } else {
-                                    "px-2.5 py-1 rounded text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-accent cursor-pointer transition-colors"
+                                    "px-3 py-1 rounded-md text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer transition-all duration-150"
                                 },
                                 onclick: move |_| {
                                     let mut s = (state.db_schema)();
@@ -241,7 +241,7 @@ pub fn DbBuilderView() -> Element {
                     }
                     // Schema Templates Selector
                     select {
-                        class: "h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground focus:outline-none focus:border-primary cursor-pointer",
+                        class: "h-8 rounded-lg bg-muted/50 px-3 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer transition-all",
                         onchange: move |e| {
                             let eng = (state.db_schema)().engine;
                             let next = match e.value().as_str() {
@@ -280,7 +280,7 @@ pub fn DbBuilderView() -> Element {
                     Button {
                         variant: if show_code_panel() { ButtonVariant::Secondary } else { ButtonVariant::Outline },
                         size: ButtonSize::Sm,
-                        class: "h-7 text-xs gap-1.5",
+                        class: "h-8 px-3 text-xs gap-1.5",
                         onclick: move |_| show_code_panel.set(!show_code_panel()),
                         CodeIcon { size: 12 }
                         if show_code_panel() { "Hide Code" } else { "Show Code" }
@@ -288,7 +288,7 @@ pub fn DbBuilderView() -> Element {
                     Button {
                         variant: ButtonVariant::Outline,
                         size: ButtonSize::Sm,
-                        class: "h-7 text-xs gap-1.5",
+                        class: "h-8 px-3 text-xs gap-1.5",
                         onclick: move |_| {
                             state.db_schema.write().auto_layout();
                             pan_x.set(24.0);
@@ -301,7 +301,7 @@ pub fn DbBuilderView() -> Element {
                     Button {
                         variant: ButtonVariant::Outline,
                         size: ButtonSize::Sm,
-                        class: "h-7 text-xs gap-1.5",
+                        class: "h-8 px-3 text-xs gap-1.5",
                         onclick: move |_| {
                             WorkspaceState::copy_to_clipboard(&code_for_copy);
                             state.notify("Copied schema code to clipboard");
@@ -313,7 +313,7 @@ pub fn DbBuilderView() -> Element {
                         Button {
                             variant: ButtonVariant::Outline,
                             size: ButtonSize::Sm,
-                            class: "h-7 text-xs gap-1",
+                            class: "h-8 px-3 text-xs gap-1",
                             title: "Embed live schema preview into active note",
                             onclick: move |_| {
                                 let frag = cur_sel
@@ -335,7 +335,7 @@ pub fn DbBuilderView() -> Element {
                         Button {
                             variant: ButtonVariant::Outline,
                             size: ButtonSize::Sm,
-                            class: "h-7 text-xs",
+                            class: "h-8 px-3 text-xs",
                             title: "Insert raw schema code block into active note",
                             onclick: move |_| {
                                 let lang = if schema.engine == DbEngine::MongoDb { "js" } else { "sql" };
@@ -355,7 +355,7 @@ pub fn DbBuilderView() -> Element {
                     Button {
                         variant: ButtonVariant::Outline,
                         size: ButtonSize::Sm,
-                        class: "h-7 text-xs gap-1",
+                        class: "h-8 px-3 text-xs gap-1",
                         title: "Add this schema to Canvas",
                         onclick: move |_| {
                             let s = (state.db_schema)();
@@ -365,7 +365,7 @@ pub fn DbBuilderView() -> Element {
                                 DbEngine::MongoDb => "mongodb",
                             }.to_string();
                             state.add_node_to_active_canvas(
-                                mindvault_core::canvas::CanvasNodeKind::Schema {
+                                orynthia_core::canvas::CanvasNodeKind::Schema {
                                     title: s.name.clone(),
                                     engine: eng,
                                     code: s.generate_code(),
@@ -380,7 +380,7 @@ pub fn DbBuilderView() -> Element {
                     Button {
                         variant: ButtonVariant::Primary,
                         size: ButtonSize::Sm,
-                        class: "h-7 text-xs gap-1.5",
+                        class: "h-8 px-3 text-xs gap-1.5",
                         onclick: move |_| {
                             if is_db_file {
                                 state.save_active_note();
@@ -422,18 +422,18 @@ pub fn DbBuilderView() -> Element {
             div { class: "flex-1 flex min-h-0 overflow-hidden",
                 if show_code_panel() {
                     div {
-                        class: "shrink-0 border-r border-border bg-card/40 flex flex-col min-h-0",
+                        class: "mv-panel-enter shrink-0 bg-muted/20 flex flex-col min-h-0",
                         style: "width: {cur_code_w}px;",
 
                         // Code Editor Sub-Header
-                        div { class: "h-9 shrink-0 px-3 border-b border-border/70 bg-muted/20 flex items-center justify-between gap-2",
+                        div { class: "h-10 shrink-0 px-4 bg-muted/30 flex items-center justify-between gap-2",
                             span { class: "text-[11px] font-mono font-medium text-muted-foreground truncate",
                                 "{schema.engine.dialect_hint()}"
                             }
                             div { class: "flex items-center gap-1.5 shrink-0",
                                 button {
                                     r#type: "button",
-                                    class: "rounded border border-border bg-background px-2 py-0.5 text-[11px] font-medium hover:bg-accent cursor-pointer",
+                                    class: "rounded-md bg-muted/60 px-2.5 py-1 text-[11px] font-medium hover:bg-accent transition-colors cursor-pointer",
                                     onclick: move |_| {
                                         let formatted = (state.db_schema)().generate_code();
                                         code_text.set(formatted);
@@ -445,15 +445,15 @@ pub fn DbBuilderView() -> Element {
                         }
 
                         // Code Editor with Line-Number Gutter
-                        div { class: "flex-1 flex min-h-0 overflow-hidden bg-background/80",
+                        div { class: "flex-1 flex min-h-0 overflow-hidden bg-background/60",
                             div {
-                                class: "w-11 shrink-0 py-3 pr-2 text-right font-mono text-[12px] leading-[20px] text-muted-foreground/50 select-none bg-muted/15 border-r border-border/50 overflow-hidden",
+                                class: "w-12 shrink-0 py-4 pr-3 text-right font-mono text-[12px] leading-[20px] text-muted-foreground/45 select-none bg-muted/20 overflow-hidden",
                                 for ln in 1..=line_count {
                                     div { "{ln}" }
                                 }
                             }
                             textarea {
-                                class: "flex-1 w-full h-full resize-none bg-transparent py-3 px-3 font-mono text-[12px] leading-[20px] text-foreground focus:outline-none overflow-auto whitespace-pre",
+                                class: "flex-1 w-full h-full resize-none bg-transparent py-4 px-4 font-mono text-[12px] leading-[20px] text-foreground focus:outline-none overflow-auto whitespace-pre",
                                 spellcheck: "false",
                                 value: "{cur_code}",
                                 placeholder: "Write CREATE TABLE ..., Mongoose Schema, or double-click the canvas to add tables...",
@@ -468,7 +468,7 @@ pub fn DbBuilderView() -> Element {
                         }
 
                         // Live Parse Diagnostics Footer
-                        div { class: "shrink-0 border-t border-border/70 bg-muted/20 px-3 py-1.5 text-[11px] font-mono",
+                        div { class: "shrink-0 bg-muted/30 px-4 py-2.5 text-[11px] font-mono",
                             if cur_diags.is_empty() {
                                 div { class: "flex items-center justify-between text-emerald-500",
                                     span { "✓ Bidirectional sync" }
@@ -537,11 +537,11 @@ pub fn DbBuilderView() -> Element {
 
                     // Top-Left Canvas Action Pill (+ Create Table/Model directly on Diagram -> updates Code)
                     div {
-                        class: "absolute top-3 left-3 z-10 flex items-center gap-2",
+                        class: "absolute top-3.5 left-3.5 z-10 flex items-center gap-2.5",
                         onmousedown: move |e| e.stop_propagation(),
                         button {
                             r#type: "button",
-                            class: "inline-flex items-center gap-1.5 rounded-lg border border-border bg-card/95 backdrop-blur px-3 py-1.5 text-xs font-medium text-foreground shadow-sm hover:bg-accent cursor-pointer",
+                            class: "inline-flex items-center gap-1.5 rounded-xl bg-card/95 backdrop-blur-md px-3.5 py-2 text-xs font-medium text-foreground shadow-lg ring-1 ring-black/5 dark:ring-white/10 hover:bg-accent transition-all cursor-pointer",
                             onclick: move |_| {
                                 let mut s = (state.db_schema)();
                                 let n = s.tables.len() + 1;
@@ -588,7 +588,7 @@ pub fn DbBuilderView() -> Element {
                             "New {item_noun}"
                         }
                         if cur_sel.is_some() {
-                            span { class: "rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-1 text-[11px] text-primary",
+                            span { class: "rounded-xl bg-primary/12 px-3 py-2 text-[11px] font-medium text-primary backdrop-blur-md",
                                 "Editing card — changes sync to code"
                             }
                         }
@@ -596,19 +596,19 @@ pub fn DbBuilderView() -> Element {
 
                     // Top-Right Canvas Stats HUD
                     div {
-                        class: "absolute top-3 right-3 z-10 flex items-center gap-2 rounded-lg border border-border bg-card/90 backdrop-blur px-3 py-1.5 text-[11px] shadow-sm",
+                        class: "absolute top-3.5 right-3.5 z-10 flex items-center gap-2.5 rounded-xl bg-card/90 backdrop-blur-md px-3.5 py-2 text-[11px] shadow-lg ring-1 ring-black/5 dark:ring-white/10",
                         onmousedown: move |e| e.stop_propagation(),
                         span { class: "font-semibold text-foreground", "{schema.engine.label()}" }
-                        span { class: "text-border", "•" }
+                        span { class: "text-muted-foreground/40", "•" }
                         span { class: "font-mono text-muted-foreground", "{table_count} {item_noun}s" }
-                        span { class: "text-border", "•" }
+                        span { class: "text-muted-foreground/40", "•" }
                         span { class: "font-mono text-muted-foreground", "{rel_count} FKs" }
                     }
 
                     // Empty Canvas Hint
                     if schema.tables.is_empty() {
                         div { class: "absolute inset-0 flex items-center justify-center pointer-events-none",
-                            div { class: "rounded-xl border border-dashed border-border bg-card/70 px-6 py-5 text-center max-w-sm",
+                            div { class: "rounded-2xl bg-card/90 px-8 py-6 text-center max-w-sm shadow-xl ring-1 ring-black/5 dark:ring-white/10 backdrop-blur-md",
                                 p { class: "text-sm font-medium text-foreground mb-1", "No {item_noun}s yet" }
                                 p { class: "text-xs text-muted-foreground",
                                     "Write schema code on the left or click '+ New {item_noun}' above to start."
@@ -672,9 +672,9 @@ pub fn DbBuilderView() -> Element {
                                         key: "erd-card-{t_idx}",
                                         style: "left: {tx}px; top: {ty}px; width: {TABLE_CARD_W}px;",
                                         class: if is_sel {
-                                            "pointer-events-auto absolute rounded-lg border-2 border-primary bg-card shadow-2xl overflow-hidden cursor-default"
+                                            "pointer-events-auto absolute rounded-xl bg-card shadow-2xl ring-2 ring-primary overflow-hidden cursor-default transition-shadow"
                                         } else {
-                                            "pointer-events-auto absolute rounded-lg border border-border bg-card shadow-lg overflow-hidden cursor-default hover:border-border/80"
+                                            "pointer-events-auto absolute rounded-xl bg-card shadow-lg ring-1 ring-black/5 dark:ring-white/10 hover:shadow-xl overflow-hidden cursor-default transition-shadow"
                                         },
                                         onmousedown: move |e| {
                                             e.stop_propagation();
@@ -685,12 +685,12 @@ pub fn DbBuilderView() -> Element {
                                         // Colored Header Bar
                                         div {
                                             style: "height: {TABLE_HEADER_H}px; border-top: 3.5px solid {hdr_col};",
-                                            class: "px-2.5 bg-muted/60 border-b border-border flex items-center justify-between gap-1.5 cursor-move",
+                                            class: "px-3.5 bg-muted/50 flex items-center justify-between gap-2 cursor-move",
                                             if is_sel {
                                                 input {
                                                     r#type: "text",
                                                     value: "{tbl.name}",
-                                                    class: "h-6 flex-1 min-w-0 rounded border border-border/80 bg-background px-1.5 font-mono text-xs font-semibold text-foreground focus:outline-none focus:border-primary",
+                                                    class: "h-7 flex-1 min-w-0 rounded-md bg-background/90 px-2.5 font-mono text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary",
                                                     onmousedown: move |e| e.stop_propagation(),
                                                     oninput: move |e| {
                                                         let mut s = (state.db_schema)();
@@ -810,7 +810,7 @@ pub fn DbBuilderView() -> Element {
                                                                 input {
                                                                     r#type: "text",
                                                                     value: "{col.name}",
-                                                                    class: "h-5 w-20 min-w-0 rounded border border-border/60 bg-background px-1 font-mono text-[10px] text-foreground focus:outline-none focus:border-primary",
+                                                                    class: "h-6 w-20 min-w-0 rounded-md bg-muted/60 px-1.5 font-mono text-[10px] text-foreground focus:outline-none focus:ring-1 focus:ring-primary",
                                                                     oninput: move |e| {
                                                                         let mut s = (state.db_schema)();
                                                                         if let Some(c) = s.tables.get_mut(t_idx).and_then(|t| t.columns.get_mut(c_idx)) {
@@ -825,7 +825,7 @@ pub fn DbBuilderView() -> Element {
                                                                 input {
                                                                     r#type: "text",
                                                                     value: "{ty_label}",
-                                                                    class: "h-5 w-20 min-w-0 rounded border border-border/60 bg-background px-1 font-mono text-[10px] text-muted-foreground focus:outline-none focus:border-primary",
+                                                                    class: "h-6 w-20 min-w-0 rounded-md bg-muted/60 px-1.5 font-mono text-[10px] text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary",
                                                                     oninput: move |e| {
                                                                         let val = e.value();
                                                                         let mut s = (state.db_schema)();
@@ -841,7 +841,7 @@ pub fn DbBuilderView() -> Element {
                                                                 // Compact FK target selector
                                                                 select {
                                                                     title: "Foreign Key / Ref",
-                                                                    class: "h-5 w-12 rounded border border-border/60 bg-background px-0.5 text-[9px] text-foreground focus:outline-none",
+                                                                    class: "h-6 w-14 rounded-md bg-muted/60 px-1 text-[9px] text-foreground focus:outline-none focus:ring-1 focus:ring-primary",
                                                                     value: "{cur_ref}",
                                                                     onchange: move |e| {
                                                                         let val = e.value();
@@ -887,7 +887,7 @@ pub fn DbBuilderView() -> Element {
                                                             div {
                                                                 key: "ro-col-{t_idx}-{c_idx}",
                                                                 style: "height: {TABLE_ROW_H}px;",
-                                                                class: "px-2.5 flex items-center justify-between gap-2 text-[11px] hover:bg-muted/30",
+                                                                class: "px-3.5 flex items-center justify-between gap-2.5 text-[11px] hover:bg-muted/35 transition-colors",
                                                                 div { class: "flex items-center gap-1.5 min-w-0",
                                                                     if col.primary_key {
                                                                         span { class: "rounded bg-amber-500/20 px-1 py-0.5 text-[9px] font-bold leading-none text-amber-400", "PK" }
@@ -922,7 +922,7 @@ pub fn DbBuilderView() -> Element {
 
                     // Bottom-Left Zoom Controls Pill
                     div {
-                        class: "absolute bottom-3 left-3 z-10 flex items-center gap-1 rounded-lg border border-border bg-card/90 backdrop-blur px-2 py-1 text-[11px] shadow-md",
+                        class: "absolute bottom-3.5 left-3.5 z-10 flex items-center gap-1.5 rounded-xl bg-card/90 backdrop-blur-md px-2.5 py-1.5 text-[11px] shadow-lg ring-1 ring-black/5 dark:ring-white/10",
                         onmousedown: move |e| e.stop_propagation(),
                         button {
                             r#type: "button",

@@ -523,7 +523,7 @@ pub fn GraphView(#[props(default = false)] split_mode: bool) -> Element {
             } else if display_mode() == GraphDisplayMode::Canvas {
                 div { class: "flex-1 relative min-h-0 overflow-hidden",
                     canvas {
-                        id: "mindvault-graph-canvas",
+                        id: "orynthia-graph-canvas",
                         class: "w-full h-full block gpu-layer cursor-grab active:cursor-grabbing",
                     }
 
@@ -827,7 +827,7 @@ if (window.__orynthiaGraphCleanup) {
 }
 const raw = await dioxus.recv();
 const data = JSON.parse(raw);
-const canvas = document.getElementById("mindvault-graph-canvas");
+const canvas = document.getElementById("orynthia-graph-canvas");
 if (!canvas) return;
 const ctx = canvas.getContext("2d", { desynchronized: !!data.gpu, alpha: true });
 if (!ctx) return;

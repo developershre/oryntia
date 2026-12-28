@@ -38,8 +38,8 @@ pub enum InputVariant {
     Soft,
 }
 
-const INPUT_BASE_CLASS: &str = "flex h-10 w-full rounded-md border bg-background px-4 py-2.5 text-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50";
-const INPUT_CORE_CLASS: &str = "flex w-full rounded-md border transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50";
+const INPUT_BASE_CLASS: &str = "flex h-10 w-full min-w-0 rounded-md border bg-transparent dark:bg-input/30 px-4 py-2.5 text-sm shadow-xs transition-[color,box-shadow] duration-150 ease-out outline-none selection:bg-primary selection:text-primary-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50";
+const INPUT_CORE_CLASS: &str = "flex w-full min-w-0 rounded-md border shadow-xs transition-[color,box-shadow] duration-150 ease-out outline-none selection:bg-primary selection:text-primary-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50";
 
 const fn input_surface_class(variant: InputVariant, invalid: bool) -> &'static str {
     if invalid {

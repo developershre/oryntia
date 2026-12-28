@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use dioxus::prelude::*;
-use mindvault_core::db_builder::{DbColumn, DbEngine, DbSchemaDocument, DbTable};
-use mindvault_core::{
+use orynthia_core::db_builder::{DbColumn, DbEngine, DbSchemaDocument, DbTable};
+use orynthia_core::{
     parse_document_blocks, BlockKind, CanvasColor, CanvasNode, DocumentKind, InlineSpan,
 };
 
@@ -482,14 +482,14 @@ enum NoteDrawItem {
         w: f64,
         h: f64,
         title: String,
-        doc: mindvault_core::CanvasDocument,
+        doc: orynthia_core::CanvasDocument,
     },
 }
 
 fn resolve_canvas_target(
     target: &str,
     vault_root: Option<&std::path::Path>,
-) -> Option<(String, mindvault_core::CanvasDocument)> {
+) -> Option<(String, orynthia_core::CanvasDocument)> {
     let base = target
         .split('|')
         .next()
@@ -505,7 +505,7 @@ fn resolve_canvas_target(
     if lower.ends_with(".canvas") {
         if let Some(root) = vault_root {
             if let Ok(raw) = std::fs::read_to_string(root.join(base)) {
-                let doc = mindvault_core::CanvasDocument::from_json(&raw);
+                let doc = orynthia_core::CanvasDocument::from_json(&raw);
                 let title = std::path::Path::new(base)
                     .file_stem()
                     .and_then(|s| s.to_str())
@@ -1098,7 +1098,7 @@ pub fn NoteCardNode(
                 });
             }
             DocumentKind::Canvas => {
-                if let Ok(cd) = serde_json::from_str::<mindvault_core::CanvasDocument>(raw) {
+                if let Ok(cd) = serde_json::from_str::<orynthia_core::CanvasDocument>(raw) {
                     let box_h = (body_bottom - body_top).max(64.0);
                     items.push(NoteDrawItem::CanvasBox {
                         x: x + pad_x,
@@ -1686,7 +1686,7 @@ pub fn NoteCardNode(
                                     }
                                     g { transform: "translate({ox:.2}, {oy:.2}) scale({scale:.4})",
                                         for ce in &cdoc.edges {
-                                            if let Some((epath, _)) = mindvault_core::edge_svg_path(&cdoc, ce) {
+                                            if let Some((epath, _)) = orynthia_core::edge_svg_path(&cdoc, ce) {
                                                 path { d: "{epath}", fill: "none", stroke: "{node_stroke}", stroke_width: "2.0" }
                                             }
                                         }
