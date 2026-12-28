@@ -1,8 +1,10 @@
-name: Build Release Installers
+name: Build Packages (Windows & Linux)
 
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
     tags:
       - "v*"
 
@@ -15,6 +17,7 @@ concurrency:
 
 jobs:
   windows:
+    name: Windows (.msi, .exe)
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -50,19 +53,20 @@ jobs:
         if: steps.dx-cache.outputs.cache-hit != 'true'
         run: cargo install dioxus-cli --locked
 
-      - name: Build Windows .msi and .exe installers
+      - name: Build Windows .msi and .exe packages
         shell: pwsh
         run: ./scripts/build-windows-installers.ps1
 
-      - name: Upload Windows installers
+      - name: Upload Windows packages
         uses: actions/upload-artifact@v4
         with:
-          name: orynthia-windows-installers
+          name: orynthia-windows-packages
           path: dist/windows/*
           if-no-files-found: error
 
   linux:
-    runs-on: ubuntu-22.04
+    name: Linux (.deb, .rpm, .AppImage)
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       APPIMAGE_EXTRACT_AND_RUN: "1"
@@ -95,7 +99,7 @@ jobs:
             patchelf \
             rpm \
             squashfs-tools \
-            fuse
+            libfuse2t64
 
       - name: Bundle CodeMirror 6
         run: |
@@ -115,19 +119,20 @@ jobs:
         if: steps.dx-cache.outputs.cache-hit != 'true'
         run: cargo install dioxus-cli --locked
 
-      - name: Build Linux .deb, .rpm, and .AppImage installers
+      - name: Build Linux .deb, .rpm, and .AppImage packages
         run: |
           chmod +x scripts/build-linux-installers.sh
           ./scripts/build-linux-installers.sh
 
-      - name: Upload Linux installers
+      - name: Upload Linux packages
         uses: actions/upload-artifact@v4
         with:
-          name: orynthia-linux-installers
+          name: orynthia-linux-packages
           path: dist/linux/*
           if-no-files-found: error
 
   release:
+    name: Publish GitHub Release
     needs: [windows, linux]
     if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
     runs-on: ubuntu-latest
@@ -139,6 +144,10 @@ jobs:
           path: dist
           merge-multiple: true
 
+      - name: Generate SHA256 checksums
+        working-directory: dist
+        run: sha256sum *.msi *.exe *.deb *.rpm *.AppImage > SHA256SUMS.txt
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -149,8 +158,9 @@ jobs:
           prerelease: false
           fail_on_unmatched_files: true
           files: |
-            dist/**/*.msi
-            dist/**/*.exe
-            dist/**/*.deb
-            dist/**/*.rpm
-            dist/**/*.AppImage
+            dist/*.msi
+            dist/*.exe
+            dist/*.deb
+            dist/*.rpm
+            dist/*.AppImage
+            dist/SHA256SUMS.txt
