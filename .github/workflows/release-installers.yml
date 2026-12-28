@@ -9,59 +9,123 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   windows:
     runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+
       - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-release
+
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+          cache: "npm"
+          cache-dependency-path: packages/desktop/editor-js/package-lock.json
+
       - name: Bundle CodeMirror 6
         run: |
           npm --prefix packages/desktop/editor-js ci
           npm --prefix packages/desktop/editor-js run build
-      - name: Install Dioxus CLI & cargo-wix
-        run: |
-          cargo install dioxus-cli --locked
-          cargo install cargo-wix --locked
+
+      - name: Cache Dioxus CLI & bundler tools
+        id: dx-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/dx.exe
+            ~/.dx/tools
+          key: ${{ runner.os }}-dx-0.7
+
+      - name: Install Dioxus CLI
+        if: steps.dx-cache.outputs.cache-hit != 'true'
+        run: cargo install dioxus-cli --locked
+
       - name: Build Windows .msi and .exe installers
         shell: pwsh
         run: ./scripts/build-windows-installers.ps1
-      - uses: actions/upload-artifact@v4
+
+      - name: Upload Windows installers
+        uses: actions/upload-artifact@v4
         with:
           name: orynthia-windows-installers
           path: dist/windows/*
+          if-no-files-found: error
 
   linux:
     runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      APPIMAGE_EXTRACT_AND_RUN: "1"
+      SKIP_WINDOWS: "1"
     steps:
       - uses: actions/checkout@v4
+
       - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: linux-release
+
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+          cache: "npm"
+          cache-dependency-path: packages/desktop/editor-js/package-lock.json
+
       - name: Install Linux WebKitGTK & packaging dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf rpm squashfs-tools fuse
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            libssl-dev \
+            patchelf \
+            rpm \
+            squashfs-tools \
+            fuse
+
       - name: Bundle CodeMirror 6
         run: |
           npm --prefix packages/desktop/editor-js ci
           npm --prefix packages/desktop/editor-js run build
+
+      - name: Cache Dioxus CLI & bundler tools
+        id: dx-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/dx
+            ~/.dx/tools
+          key: ${{ runner.os }}-dx-0.7
+
       - name: Install Dioxus CLI
+        if: steps.dx-cache.outputs.cache-hit != 'true'
         run: cargo install dioxus-cli --locked
+
       - name: Build Linux .deb, .rpm, and .AppImage installers
-        env:
-          SKIP_WINDOWS: "1"
         run: |
           chmod +x scripts/build-linux-installers.sh
           ./scripts/build-linux-installers.sh
-      - uses: actions/upload-artifact@v4
+
+      - name: Upload Linux installers
+        uses: actions/upload-artifact@v4
         with:
           name: orynthia-linux-installers
           path: dist/linux/*
+          if-no-files-found: error
 
   release:
     needs: [windows, linux]
@@ -69,10 +133,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:

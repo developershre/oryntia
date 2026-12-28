@@ -19,7 +19,6 @@ use ui::components::ui::dropdown::{
     Dropdown, DropdownCheckboxItem, DropdownContent, DropdownGroup, DropdownItem, DropdownLabel,
     DropdownSeparator, DropdownShortcut, DropdownTrigger,
 };
-use ui::components::ui::input::{Input, InputSize, InputVariant};
 use ui::components::ui::scroll_area::{
     ScrollArea, ScrollAreaContent, ScrollAreaOrientation, ScrollAreaViewport,
 };
@@ -1045,16 +1044,6 @@ pub fn CanvasView() -> Element {
         "w-full h-full block"
     };
     let zoom_pct = (current_zoom * 100.0).round() as i32;
-    let canvas_title = if is_canvas_file {
-        active_path
-            .as_ref()
-            .and_then(|p| p.file_name())
-            .and_then(|s| s.to_str())
-            .unwrap_or("Canvas")
-            .to_string()
-    } else {
-        "Untitled.canvas".to_string()
-    };
 
     let svg_cursor = if is_space_pan || current_tool == CanvasTool::Pan {
         "cursor: grab;"
