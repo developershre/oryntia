@@ -878,6 +878,7 @@ fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
                             div {
                                 style: "padding-left: {indent_px + 14}px;",
                                 "data-active-nav": if is_active { "true" } else { "false" },
+                                title: "Double-click to rename",
                                 onmousedown: move |e| {
                                     if e.data().trigger_button() == Some(MouseButton::Primary) {
                                         let c = e.client_coordinates();
@@ -890,6 +891,10 @@ fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
                                         state.open_note(click_path.clone());
                                     }
                                 },
+                                ondoubleclick: move |_| {
+                                    rename_draft.set(stem_for_rename.clone());
+                                    renaming.set(true);
+                                },
                                 class: if is_active {
                                     "group w-full flex items-center justify-between gap-1 py-2 pr-2 rounded-md text-sm bg-sidebar-accent text-sidebar-accent-foreground font-medium cursor-pointer"
                                 } else {
@@ -901,17 +906,6 @@ fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
                                     span { class: "truncate", "{stem_for_rename}" }
                                 }
                                 div { class: "opacity-0 group-hover:opacity-100 flex items-center gap-0.5 shrink-0 transition-opacity",
-                                    button {
-                                        r#type: "button",
-                                        title: "Rename",
-                                        class: "h-5 w-5 rounded inline-flex items-center justify-center text-muted-foreground hover:text-foreground",
-                                        onclick: move |e| {
-                                            e.stop_propagation();
-                                            rename_draft.set(stem_for_rename.clone());
-                                            renaming.set(true);
-                                        },
-                                        PencilIcon { size: 14 }
-                                    }
                                     button {
                                         r#type: "button",
                                         title: "Delete file",

@@ -30,7 +30,7 @@ pub use pdf_editor::{
 };
 pub use document::{
     BlockKind, DocumentBlock, DocumentKind, InlineSpan, ListItem, YamlEntry, display_rel_path,
-    parse_document_blocks, parse_inline_line, replace_block_raw,
+    parse_document_blocks, parse_inline_line, rename_markdown_title, replace_block_raw,
 };
 
 /// Compress UTF-8 text into compact deflate bytes for low-memory storage/history.

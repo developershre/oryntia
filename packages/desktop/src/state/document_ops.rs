@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use dioxus::prelude::*;
 use orynthia_core::{
-    replace_block_raw, DocumentKind, VaultManager, VaultNode,
+    rename_markdown_title, replace_block_raw, DocumentKind, VaultManager, VaultNode,
 };
 
 use super::persistence::{current_utc_hm, current_utc_ymd};
@@ -12,6 +12,57 @@ use super::types::*;
 use super::workspace::WorkspaceState;
 
 impl WorkspaceState {
+    fn sync_renamed_markdown_title(
+        &mut self,
+        root: &std::path::Path,
+        old_rel: &std::path::Path,
+        new_rel: &std::path::Path,
+    ) {
+        if DocumentKind::from_path(old_rel) != Some(DocumentKind::Markdown) {
+            return;
+        }
+
+        let Some(old_title) = old_rel.file_stem().and_then(|s| s.to_str()) else {
+            return;
+        };
+        let Some(new_title) = new_rel.file_stem().and_then(|s| s.to_str()) else {
+            return;
+        };
+        let is_active = (self.active_note_path)().as_deref() == Some(old_rel);
+        let content = if is_active {
+            (self.active_note_content)()
+        } else {
+            match VaultManager::read_note(root, new_rel) {
+                Ok(content) => content,
+                Err(err) => {
+                    self.notify(format!(
+                        "Could not read renamed note to update its title: {err}"
+                    ));
+                    return;
+                }
+            }
+        };
+        let updated = rename_markdown_title(&content, old_title, new_title);
+        if updated == content {
+            return;
+        }
+
+        if is_active {
+            self.active_note_content.set(updated.clone());
+            self.is_dirty.set(true);
+        }
+        match VaultManager::save_note(root, new_rel, &updated) {
+            Ok(()) => {
+                if is_active {
+                    self.is_dirty.set(false);
+                }
+            }
+            Err(err) => self.notify(format!(
+                "Could not update the note title after rename: {err}"
+            )),
+        }
+    }
+
     pub fn show_in_system_explorer(&self, rel_path: &std::path::Path) {
         let Some(info) = (self.vault)() else {
             return;
@@ -1469,6 +1520,8 @@ impl WorkspaceState {
                         .unwrap_or("Untitled")
                         .to_string();
 
+                    self.sync_renamed_markdown_title(&info.root_path, &old_rel, &new_rel);
+
                     if (self.active_note_path)().as_ref() == Some(&old_rel) {
                         self.active_note_path.set(Some(new_rel.clone()));
                     }
@@ -1624,6 +1677,8 @@ impl WorkspaceState {
                         .and_then(|s| s.to_str())
                         .unwrap_or("Untitled")
                         .to_string();
+
+                    self.sync_renamed_markdown_title(&info.root_path, &old_rel, &new_rel);
 
                     self.active_note_path.set(Some(new_rel.clone()));
 

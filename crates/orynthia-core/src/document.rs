@@ -208,6 +208,92 @@ pub fn replace_block_raw(content: &str, raw_start: usize, raw_end: usize, new_ra
     out
 }
 
+/// Update a Markdown note's frontmatter title and matching first-level heading after a file rename.
+pub fn rename_markdown_title(content: &str, old_title: &str, new_title: &str) -> String {
+    if old_title == new_title {
+        return content.to_string();
+    }
+
+    let mut lines: Vec<String> = content.split_inclusive('\n').map(str::to_string).collect();
+    let mut frontmatter_end = None;
+    let mut previous_frontmatter_title = None;
+
+    if lines.first().is_some_and(|line| line_content(line) == "---") {
+        for idx in 1..lines.len() {
+            if line_content(&lines[idx]) == "---" {
+                frontmatter_end = Some(idx);
+                break;
+            }
+
+            let current = line_content(&lines[idx]);
+            if !current.starts_with(' ') && !current.starts_with('\t') {
+                if let Some((key, value)) = current.split_once(':') {
+                    if key.trim().eq_ignore_ascii_case("title") {
+                        previous_frontmatter_title =
+                            Some(value.trim().trim_matches(&['"', '\''][..]).to_string());
+                        lines[idx] = format!(
+                            "title: {}{}",
+                            quote_yaml_string(new_title),
+                            line_ending(&lines[idx])
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    let body_start = frontmatter_end.map_or(0, |idx| idx + 1);
+    for line in lines.iter_mut().skip(body_start) {
+        let current = line_content(line).trim();
+        let Some(heading) = current.strip_prefix("# ") else {
+            continue;
+        };
+        let heading = heading.trim_end_matches('#').trim();
+        if heading == old_title
+            || previous_frontmatter_title
+                .as_deref()
+                .is_some_and(|title| heading == title)
+        {
+            *line = format!("# {new_title}{}", line_ending(line));
+        }
+        break;
+    }
+
+    lines.concat()
+}
+
+fn line_content(line: &str) -> &str {
+    line.trim_end_matches(['\r', '\n'])
+}
+
+fn line_ending(line: &str) -> &'static str {
+    if line.ends_with("\r\n") {
+        "\r\n"
+    } else if line.ends_with('\n') {
+        "\n"
+    } else {
+        ""
+    }
+}
+
+fn quote_yaml_string(value: &str) -> String {
+    let mut quoted = String::with_capacity(value.len() + 2);
+    quoted.push('"');
+    for ch in value.chars() {
+        match ch {
+            '\\' => quoted.push_str("\\\\"),
+            '"' => quoted.push_str("\\\""),
+            '\n' => quoted.push_str("\\n"),
+            '\r' => quoted.push_str("\\r"),
+            '\t' => quoted.push_str("\\t"),
+            ch if ch.is_control() => quoted.push_str(&format!("\\u{:04X}", ch as u32)),
+            ch => quoted.push(ch),
+        }
+    }
+    quoted.push('"');
+    quoted
+}
+
 /// Name shown for a document in the UI.
 ///
 /// Markdown notes keep their folder path but drop the `.md` suffix: the
@@ -1220,6 +1306,25 @@ mod tests {
         assert!(updated.contains("---\ntitle: Rust"));
         assert!(updated.contains("## Updated Heading"));
         assert!(updated.contains("Hello **world** and [[Memory]]."));
+    }
+
+    #[test]
+    fn renames_frontmatter_and_matching_heading_without_changing_other_content() {
+        let md = "---\ntitle: Default Note\nstatus: draft\n---\n\n# Default Note\n\n## Default Note\n\nKeep this text.\n";
+        let renamed = rename_markdown_title(md, "Sample Note", "Sample: Note");
+
+        assert!(renamed.contains("title: \"Sample: Note\"\n"));
+        assert!(renamed.contains("# Sample: Note\n"));
+        assert!(renamed.contains("## Default Note\n"));
+        assert!(renamed.contains("Keep this text.\n"));
+    }
+
+    #[test]
+    fn renames_matching_heading_without_frontmatter() {
+        let md = "# Old title\r\n\r\nOther text.\r\n";
+        let renamed = rename_markdown_title(md, "Old title", "New title");
+
+        assert_eq!(renamed, "# New title\r\n\r\nOther text.\r\n");
     }
 
     #[test]
