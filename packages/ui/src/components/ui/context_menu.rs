@@ -42,6 +42,12 @@ export async function run(dioxus) {
       }),
     );
   };
+  const onContextMenu = (event) => {
+    const target = event.target instanceof Element
+      ? event.target.closest("textarea, input, [contenteditable='true']")
+      : null;
+    window.__orynthiaContextTarget = target && target.isConnected ? target : null;
+  };
   let finish;
   const ended = new Promise((resolve) => {
     finish = resolve;
@@ -51,20 +57,23 @@ export async function run(dioxus) {
   });
   observer.observe(document.documentElement, { subtree: true, childList: true });
   trigger.addEventListener("keydown", onKeyDown);
+  trigger.addEventListener("contextmenu", onContextMenu, true);
   await ended;
   observer.disconnect();
+  trigger.removeEventListener("keydown", onKeyDown);
+  trigger.removeEventListener("contextmenu", onContextMenu, true);
 }
 "#
 );
 
-const CONTEXT_MENU_CONTENT_BASE_CLASS: &str = "z-50 min-w-32 overflow-hidden rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md";
-const CONTEXT_MENU_GROUP_BASE_CLASS: &str = "p-1";
-const CONTEXT_MENU_LABEL_BASE_CLASS: &str = "px-2 py-1.5 text-xs font-medium text-muted-foreground";
-const CONTEXT_MENU_ITEM_BASE_CLASS: &str = "relative flex cursor-default select-none items-center rounded-sm px-2 py-1.5 text-sm outline-none transition-colors data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50";
+const CONTEXT_MENU_CONTENT_BASE_CLASS: &str = "z-50 min-w-40 overflow-hidden rounded-xl border border-border/80 bg-popover/95 p-1.5 text-popover-foreground shadow-xl shadow-black/15 ring-1 ring-foreground/5 backdrop-blur-md";
+const CONTEXT_MENU_GROUP_BASE_CLASS: &str = "px-1";
+const CONTEXT_MENU_LABEL_BASE_CLASS: &str =
+    "px-2.5 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80";
+const CONTEXT_MENU_ITEM_BASE_CLASS: &str = "relative flex h-8 cursor-default select-none items-center gap-2 rounded-md px-2.5 text-[13px] outline-none transition-colors duration-100 focus-visible:ring-2 focus-visible:ring-ring data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-40";
 const CONTEXT_MENU_ITEM_INSET_CLASS: &str = "pl-8";
-const CONTEXT_MENU_SEPARATOR_BASE_CLASS: &str = "-mx-1 my-1 h-px bg-border";
-const CONTEXT_MENU_SHORTCUT_BASE_CLASS: &str =
-    "ml-auto text-xs tracking-normal text-muted-foreground";
+const CONTEXT_MENU_SEPARATOR_BASE_CLASS: &str = "-mx-1 my-1.5 h-px bg-border/70";
+const CONTEXT_MENU_SHORTCUT_BASE_CLASS: &str = "ml-auto rounded bg-muted/70 px-1.5 py-0.5 font-mono text-[10px] tracking-normal text-muted-foreground";
 
 /// Classes for the menu's popover surface, with `class` merged over them.
 pub fn context_menu_content_class(class: &str) -> String {
@@ -83,9 +92,9 @@ fn context_menu_label_class(class: &str) -> String {
 /// `inset`, with `class` merged over them.
 pub fn context_menu_item_class(inset: bool, destructive: bool, class: &str) -> String {
     let variant_class = if destructive {
-        "text-destructive focus:bg-destructive/10 focus:text-destructive"
+        "text-destructive data-[highlighted]:bg-destructive/10 data-[highlighted]:text-destructive focus:bg-destructive/10 focus:text-destructive"
     } else {
-        "text-foreground focus:bg-accent"
+        "text-foreground data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground focus:bg-accent focus:text-accent-foreground"
     };
     let inset_class = if inset {
         CONTEXT_MENU_ITEM_INSET_CLASS
@@ -197,6 +206,9 @@ pub fn ContextMenuTrigger(
         class,
         "data-dxui-context-trigger": scope_id,
         "data-state": if context.root.is_open() { "open" } else { "closed" },
+        "aria-haspopup": "menu",
+        "aria-expanded": context.root.is_open().to_string(),
+        "aria-controls": context.root.content_id(),
         oncontextmenu: move |event| {
           event.prevent_default();
           event.stop_propagation();
@@ -247,6 +259,7 @@ pub fn ContextMenuContent(
       div {
         role: "menu",
         id: root.content_id(),
+        "aria-orientation": "vertical",
         class,
         hidden: !open,
         "data-state": if open { "open" } else { "closed" },

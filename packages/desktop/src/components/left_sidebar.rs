@@ -499,7 +499,7 @@ pub fn LeftSidebar() -> Element {
                 },
             }
             }
-            ContextMenuContent { class: "min-w-52 rounded-lg p-1.5 shadow-xl text-xs",
+            ContextMenuContent { class: "min-w-52",
                 ContextMenuItem {
                     class: "flex items-center gap-2.5 px-2.5 py-1.5 rounded-md cursor-pointer",
                     onclick: move |_| {
@@ -729,7 +729,7 @@ fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
                                     }
                                 }
                             }
-                            ContextMenuContent { class: "min-w-52 rounded-lg p-1.5 shadow-xl text-xs",
+                            ContextMenuContent { class: "min-w-52",
                                 ContextMenuItem {
                                     class: "flex items-center gap-2.5 px-2.5 py-1.5 rounded-md cursor-pointer",
                                     onclick: move |_| {
@@ -919,7 +919,7 @@ fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
                                 }
                             }
                         }
-                        ContextMenuContent { class: "min-w-52 rounded-lg p-1.5 shadow-xl text-xs",
+                        ContextMenuContent { class: "min-w-52",
                             ContextMenuItem {
                                 class: "flex items-center gap-2.5 px-2.5 py-1.5 rounded-md cursor-pointer",
                                 onclick: move |_| state.open_in_new_tab(open_tab_ctx.clone()),

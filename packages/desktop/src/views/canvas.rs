@@ -3166,7 +3166,7 @@ pub fn CanvasView() -> Element {
                                 rsx! {
                                     div {
                                         style: "position: fixed; left: {sx}px; top: {sy}px; transform: translate(8px, 8px);",
-                                        class: "z-50 w-72 rounded-2xl bg-popover/95 p-4 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 backdrop-blur-md space-y-3 text-xs",
+                                        class: "z-50 w-72 rounded-xl border border-border/80 bg-popover/95 p-4 text-popover-foreground shadow-xl shadow-black/15 ring-1 ring-foreground/5 backdrop-blur-md space-y-3 text-xs",
                                         onmousedown: move |e: MouseEvent| e.stop_propagation(),
 
                                         div { class: "flex items-center justify-between pb-2",
@@ -3516,7 +3516,7 @@ pub fn CanvasView() -> Element {
                                 rsx! {
                                     div {
                                         style: "position: fixed; left: {sx}px; top: {sy}px; transform: translate(8px, 8px);",
-                                        class: "z-50 w-60 rounded-2xl bg-popover/95 p-4 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 backdrop-blur-md space-y-2.5 text-xs",
+                                        class: "z-50 w-60 rounded-xl border border-border/80 bg-popover/95 p-4 text-popover-foreground shadow-xl shadow-black/15 ring-1 ring-foreground/5 backdrop-blur-md space-y-2.5 text-xs",
                                         onmousedown: move |e: MouseEvent| e.stop_propagation(),
 
                                         div { class: "flex items-center justify-between pb-2",
@@ -3685,7 +3685,7 @@ pub fn CanvasView() -> Element {
                         RightClickSheet::Canvas { x: sx, y: sy } => rsx! {
                             div {
                                 style: "position: fixed; left: {sx}px; top: {sy}px; transform: translate(8px, 8px);",
-                                class: "z-50 w-56 rounded-2xl bg-popover/95 p-4 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 backdrop-blur-md space-y-2.5 text-xs",
+                                class: "z-50 w-56 rounded-xl border border-border/80 bg-popover/95 p-4 text-popover-foreground shadow-xl shadow-black/15 ring-1 ring-foreground/5 backdrop-blur-md space-y-2.5 text-xs",
                                 onmousedown: move |e: MouseEvent| e.stop_propagation(),
 
                                 div { class: "flex items-center justify-between pb-1.5 border-b border-border/60",

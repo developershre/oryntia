@@ -385,7 +385,11 @@ impl WorkspaceState {
                     let mut eval = dioxus::document::eval(&format!(
                         r#"
                         const isCut = {is_cut};
-                        const el = document.activeElement;
+                        const active = document.activeElement;
+                        const contextTarget = window.__orynthiaContextTarget;
+                        const el = active instanceof Element && active.closest('[role="menu"]') && contextTarget?.isConnected
+                            ? contextTarget
+                            : active;
                         let selected = '';
                         if (el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && typeof el.selectionStart === 'number'))) {{
                             const start = el.selectionStart ?? 0;
@@ -393,6 +397,7 @@ impl WorkspaceState {
                             if (end > start) {{
                                 selected = el.value.slice(start, end);
                                 if (isCut && !el.readOnly && !el.disabled) {{
+                                    el.focus({{ preventScroll: true }});
                                     el.setRangeText('', start, end, 'start');
                                     el.dispatchEvent(new Event('input', {{ bubbles: true }}));
                                 }}
@@ -433,8 +438,13 @@ impl WorkspaceState {
                     let mut eval = dioxus::document::eval(&format!(
                         r#"
                         const text = {json_clip};
-                        const el = document.activeElement;
+                        const active = document.activeElement;
+                        const contextTarget = window.__orynthiaContextTarget;
+                        const el = active instanceof Element && active.closest('[role="menu"]') && contextTarget?.isConnected
+                            ? contextTarget
+                            : active;
                         if (el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && typeof el.selectionStart === 'number')) && !el.readOnly && !el.disabled) {{
+                            el.focus({{ preventScroll: true }});
                             const start = el.selectionStart ?? el.value.length;
                             const end = el.selectionEnd ?? el.value.length;
                             el.setRangeText(text, start, end, 'end');
@@ -463,10 +473,16 @@ impl WorkspaceState {
             "select_all" => {
                 let _ = dioxus::document::eval(
                     r#"
-                    const el = document.activeElement;
+                    const active = document.activeElement;
+                    const contextTarget = window.__orynthiaContextTarget;
+                    const el = active instanceof Element && active.closest('[role="menu"]') && contextTarget?.isConnected
+                        ? contextTarget
+                        : active;
                     if (el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && el.select))) {
+                        el.focus({ preventScroll: true });
                         el.select();
                     } else if (el && (el.isContentEditable || el.closest?.('.cm-content'))) {
+                        el.focus({ preventScroll: true });
                         document.execCommand && document.execCommand('selectAll');
                     } else {
                         const noteEl = document.querySelector('[data-print-note="true"]');
@@ -482,6 +498,39 @@ impl WorkspaceState {
                     }
                     "#,
                 );
+            }
+            "bold" | "italic" => {
+                let (prefix, suffix) = if action == "bold" {
+                    ("**", "**")
+                } else {
+                    ("*", "*")
+                };
+                let Ok(prefix) = serde_json::to_string(prefix) else {
+                    return;
+                };
+                let Ok(suffix) = serde_json::to_string(suffix) else {
+                    return;
+                };
+                let _ = dioxus::document::eval(&format!(
+                    r#"
+                    const active = document.activeElement;
+                    const contextTarget = window.__orynthiaContextTarget;
+                    const el = active instanceof Element && active.closest('[role="menu"]') && contextTarget?.isConnected
+                        ? contextTarget
+                        : active;
+                    if (el && el.tagName === 'TEXTAREA' && !el.readOnly && !el.disabled) {{
+                        const start = el.selectionStart ?? el.value.length;
+                        const end = el.selectionEnd ?? el.value.length;
+                        const selected = el.value.slice(start, end);
+                        el.focus({{ preventScroll: true }});
+                        el.setRangeText({prefix} + selected + {suffix}, start, end, 'end');
+                        const selectionStart = start + {prefix}.length;
+                        const selectionEnd = selectionStart + selected.length;
+                        el.setSelectionRange(selectionStart, selectionEnd);
+                        el.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                    }}
+                    "#
+                ));
             }
             "undo" => {
                 self.undo_note();

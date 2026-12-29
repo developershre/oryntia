@@ -7,8 +7,8 @@ use ui::components::ui::breadcrumb::{
 };
 use ui::components::ui::button::{button_class, Button, ButtonSize, ButtonVariant};
 use ui::components::ui::context_menu::{
-    ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut,
-    ContextMenuTrigger,
+    ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator,
+    ContextMenuShortcut, ContextMenuTrigger,
 };
 use ui::components::ui::density::use_density;
 use ui::components::ui::dropdown::{
@@ -1033,7 +1033,8 @@ pub fn Home() -> Element {
                     },
                 }
                 }
-                ContextMenuContent { class: "min-w-52",
+                ContextMenuContent { class: "min-w-56",
+                    ContextMenuLabel { "Create" }
                     ContextMenuItem {
                         onclick: move |_| {
                             state.create_untitled_note();
@@ -1076,6 +1077,50 @@ pub fn Home() -> Element {
                         onclick: move |_| state.open_vault_dialog(),
                         "Open Vault..."
                     }
+                    ContextMenuSeparator {}
+                    if active_note.is_some() {
+                        ContextMenuLabel { "Edit" }
+                    } else {
+                        ContextMenuLabel { "Selection" }
+                    }
+                    if active_note.is_some() && editable {
+                        ContextMenuItem {
+                            disabled: (state.note_undo_stack)().is_empty(),
+                            onclick: move |_| state.perform_edit_action("undo"),
+                            "Undo"
+                            ContextMenuShortcut { "{kb.get(ShortcutAction::Undo)}" }
+                        }
+                        ContextMenuItem {
+                            disabled: (state.note_redo_stack)().is_empty(),
+                            onclick: move |_| state.perform_edit_action("redo"),
+                            "Redo"
+                            ContextMenuShortcut { "{kb.get(ShortcutAction::Redo)}" }
+                        }
+                    }
+                    if active_note.is_none() || editable {
+                        ContextMenuItem {
+                            onclick: move |_| state.perform_edit_action("cut"),
+                            "Cut"
+                            ContextMenuShortcut { "Ctrl+X" }
+                        }
+                    }
+                    ContextMenuItem {
+                        onclick: move |_| state.perform_edit_action("copy"),
+                        "Copy"
+                        ContextMenuShortcut { "Ctrl+C" }
+                    }
+                    if active_note.is_none() || editable {
+                        ContextMenuItem {
+                            onclick: move |_| state.perform_edit_action("paste"),
+                            "Paste"
+                            ContextMenuShortcut { "Ctrl+V" }
+                        }
+                    }
+                    ContextMenuItem {
+                        onclick: move |_| state.perform_edit_action("select_all"),
+                        "Select All"
+                        ContextMenuShortcut { "{kb.get(ShortcutAction::SelectAll)}" }
+                    }
                     if active_note.is_some() && editable {
                         ContextMenuItem {
                             onclick: move |_| state.save_active_note(),
@@ -1083,29 +1128,27 @@ pub fn Home() -> Element {
                             ContextMenuShortcut { "{kb.get(ShortcutAction::Save)}" }
                         }
                     }
-                    ContextMenuSeparator {}
-                    ContextMenuItem {
-                        onclick: move |_| state.perform_edit_action("cut"),
-                        "Cut"
-                        ContextMenuShortcut { "ctrl+x" }
+                    if active_note.is_some()
+                        && editable
+                        && doc_kind == DocumentKind::Markdown
+                        && (mode == EditorMode::Source || mode == EditorMode::Split)
+                    {
+                        ContextMenuSeparator {}
+                        ContextMenuLabel { "Format" }
+                        ContextMenuItem {
+                            onclick: move |_| state.perform_edit_action("bold"),
+                            "Bold"
+                            ContextMenuShortcut { "Ctrl+B" }
+                        }
+                        ContextMenuItem {
+                            onclick: move |_| state.perform_edit_action("italic"),
+                            "Italic"
+                            ContextMenuShortcut { "Ctrl+I" }
+                        }
                     }
-                    ContextMenuItem {
-                        onclick: move |_| state.perform_edit_action("copy"),
-                        "Copy"
-                        ContextMenuShortcut { "ctrl+c" }
-                    }
-                    ContextMenuItem {
-                        onclick: move |_| state.perform_edit_action("paste"),
-                        "Paste"
-                        ContextMenuShortcut { "ctrl+v" }
-                    }
-                    ContextMenuItem {
-                        onclick: move |_| state.perform_edit_action("select_all"),
-                        "Select All"
-                        ContextMenuShortcut { "{kb.get(ShortcutAction::SelectAll)}" }
-                    }
-                    ContextMenuSeparator {}
                     if active_note.is_some() {
+                        ContextMenuSeparator {}
+                        ContextMenuLabel { "View" }
                         ContextMenuItem {
                             onclick: move |_| {
                                 state.commit_block_edit();
@@ -1129,8 +1172,9 @@ pub fn Home() -> Element {
                                 "Source Mode"
                             }
                         }
-                        ContextMenuSeparator {}
                     }
+                    ContextMenuSeparator {}
+                    ContextMenuLabel { "Workspace" }
                     ContextMenuItem {
                         onclick: move |_| {
                             let next = !(state.left_sidebar_open)();

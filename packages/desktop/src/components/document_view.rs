@@ -151,7 +151,8 @@ pub fn DocumentView() -> Element {
                                 },
                                 config: CmEditorConfig {
                                     font_size: font_size as u16,
-                                    line_wrapping: (state.word_wrap)(),
+                                    line_wrapping: false,
+                                    show_line_numbers: true,
                                     ..Default::default()
                                 },
                                 on_change: {
@@ -313,23 +314,53 @@ pub fn DocumentView() -> Element {
 }
 
 #[component]
-fn InlineBlockTextarea(font_size: u32, #[props(default)] placeholder: String) -> Element {
+fn InlineBlockTextarea(
+    font_size: u32,
+    #[props(default)] match_parent_font_size: bool,
+    #[props(default)] placeholder: String,
+) -> Element {
     let mut state = use_context::<WorkspaceState>();
     let draft = (state.editing_block_draft)();
-    let rows = draft.lines().count().clamp(1, 20);
+    let rows = draft.lines().count().max(1);
 
     rsx! {
         textarea {
+            "data-inline-block-editor": "true",
             value: "{draft}",
             rows: "{rows}",
             autofocus: true,
             onmounted: move |evt| async move {
                 let _ = evt.set_focus(true).await;
+                let _ = document::eval(
+                    r#"
+                    const input = document.querySelector('[data-inline-block-editor="true"]');
+                    if (input) {
+                        input.style.height = 'auto';
+                        input.style.height = `${input.scrollHeight}px`;
+                        input.setSelectionRange(0, 0);
+                    }
+                    "#,
+                );
             },
             placeholder: "{placeholder}",
-            style: "font-size: {font_size}px;",
-            class: "w-full bg-transparent text-foreground outline-none resize-none leading-relaxed font-mono placeholder:text-muted-foreground/35",
-            oninput: move |e| state.editing_block_draft.set(e.value()),
+            style: if match_parent_font_size {
+                "font-size: inherit; overflow-y: hidden;"
+            } else {
+                "font-size: {font_size}px; overflow-y: hidden;"
+            },
+            class: "block w-full min-h-0 bg-transparent text-foreground outline-none resize-none leading-relaxed font-mono whitespace-pre-wrap break-words placeholder:text-muted-foreground/35",
+            oninput: move |e| {
+                state.editing_block_draft.set(e.value());
+                let _ = document::eval(
+                    r#"
+                    const input = document.querySelector('[data-inline-block-editor="true"]');
+                    if (input) {
+                        input.style.height = 'auto';
+                        input.style.height = `${input.scrollHeight}px`;
+                    }
+                    "#,
+                );
+            },
             onblur: move |_| state.commit_block_edit(),
             onkeydown: move |e: KeyboardEvent| {
                 if e.key() == Key::Escape {
@@ -377,8 +408,10 @@ fn TrailingBlockTrigger(
 fn BlockItem(block: DocumentBlock, editable: bool, font_size: u32) -> Element {
     let mut state = use_context::<WorkspaceState>();
     let is_editing = (state.editing_block_id)() == Some(block.id);
+    let is_editing_whole_block = is_editing
+        && is_whole_block_edit(block.raw_start, &block.raw, (state.editing_block_range)());
 
-    if is_editing {
+    if is_editing_whole_block {
         return rsx! {
             div { class: "py-0.5",
                 InlineBlockTextarea { font_size }
@@ -403,8 +436,89 @@ fn BlockItem(block: DocumentBlock, editable: bool, font_size: u32) -> Element {
                     state.start_editing_block(block_id, start, end, raw_for_click.clone());
                 }
             },
-            {render_block_preview(&block, state)}
+            {render_block_preview(&block, state, editable, font_size)}
         }
+    }
+}
+
+fn is_whole_block_edit(
+    block_start: usize,
+    block_raw: &str,
+    editing_range: (usize, usize),
+) -> bool {
+    let editable_end = block_start + block_raw.trim_end_matches(['\r', '\n']).len();
+    editing_range == (block_start, editable_end)
+}
+
+fn markdown_list_item_line_ranges(raw: &str, raw_start: usize) -> Vec<(usize, usize)> {
+    let mut ranges = Vec::new();
+    let mut offset = 0;
+    for raw_line in raw.split_inclusive('\n') {
+        let line = raw_line.trim_end_matches(['\r', '\n']);
+        let marker = line.trim_start();
+        let bytes = marker.as_bytes();
+        let is_item = if bytes
+            .first()
+            .is_some_and(|byte| matches!(*byte, b'-' | b'+' | b'*'))
+        {
+            bytes.get(1) == Some(&b' ')
+        } else if bytes.first().is_some_and(u8::is_ascii_digit) {
+            let digits = bytes
+                .iter()
+                .take_while(|byte| byte.is_ascii_digit())
+                .count();
+            digits > 0
+                && bytes
+                    .get(digits)
+                    .is_some_and(|byte| matches!(*byte, b'.' | b')'))
+                && bytes.get(digits + 1) == Some(&b' ')
+        } else {
+            false
+        };
+        if is_item {
+            let start = raw_start + offset;
+            ranges.push((start, start + line.len()));
+        }
+        offset += raw_line.len();
+    }
+    ranges
+}
+
+#[cfg(test)]
+mod inline_block_tests {
+    use super::{is_whole_block_edit, markdown_list_item_line_ranges};
+
+    #[test]
+    fn recognizes_heading_edit_ranges_without_trailing_line_ending() {
+        let raw = "# Heading\r\n";
+        let start = 40;
+        assert!(is_whole_block_edit(
+            start,
+            raw,
+            (start, start + "# Heading".len())
+        ));
+    }
+
+    #[test]
+    fn list_item_ranges_exclude_continuation_lines_and_newlines() {
+        let raw = "- first\n+ second\n* third\n  continuation\n  - nested\r\n3. ordered\r\n12) paren\r\n";
+        let ranges = markdown_list_item_line_ranges(raw, 40);
+        let lines: Vec<&str> = ranges
+            .iter()
+            .map(|(start, end)| &raw[start - 40..end - 40])
+            .collect();
+
+        assert_eq!(
+            lines,
+            vec![
+                "- first",
+                "+ second",
+                "* third",
+                "  - nested",
+                "3. ordered",
+                "12) paren"
+            ]
+        );
     }
 }
 
@@ -420,9 +534,15 @@ fn callout_style(kind: &str) -> (&'static str, &'static str) {
     }
 }
 
-fn render_block_preview(block: &DocumentBlock, mut state: WorkspaceState) -> Element {
+fn render_block_preview(
+    block: &DocumentBlock,
+    mut state: WorkspaceState,
+    editable: bool,
+    font_size: u32,
+) -> Element {
     let raw_start = block.raw_start;
     let raw_end = block.raw_end;
+    let block_id = block.id;
 
     match &block.kind {
         BlockKind::Frontmatter { entries } => rsx! {
@@ -457,11 +577,50 @@ fn render_block_preview(block: &DocumentBlock, mut state: WorkspaceState) -> Ele
             }
         }
         BlockKind::List { ordered, items } => {
+            let item_ranges = markdown_list_item_line_ranges(&block.raw, raw_start);
+            let editing_list_block =
+                editable && (state.editing_block_id)() == Some(block_id);
+            let editing_range = (state.editing_block_range)();
             if *ordered {
                 rsx! {
                     ol { class: "list-decimal pl-6 space-y-1 text-sm text-foreground/90",
-                        for item in items {
-                            li { {render_inline_spans(&item.spans, state)} }
+                        for (item_idx, item) in items.iter().enumerate() {
+                            {
+                                let item_edit = item_ranges.get(item_idx).and_then(|(start, end)| {
+                                    let local_start = start.saturating_sub(raw_start);
+                                    let local_end = end.saturating_sub(raw_start);
+                                    block.raw.get(local_start..local_end).map(|raw| {
+                                        (*start, *end, raw.to_string())
+                                    })
+                                });
+                                let is_editing_item = editing_list_block
+                                    && item_edit.as_ref().is_some_and(|(start, end, _)| {
+                                        editing_range == (*start, *end)
+                                    });
+                                rsx! {
+                                    li {
+                                        class: if is_editing_item { "list-none" } else { "" },
+                                        onclick: move |e| {
+                                            if is_editing_item {
+                                                e.stop_propagation();
+                                            } else if editable {
+                                                if let Some((start, end, raw)) = item_edit.clone() {
+                                                    e.stop_propagation();
+                                                    state.start_editing_block(block_id, start, end, raw);
+                                                }
+                                            }
+                                        },
+                                        if is_editing_item {
+                                            InlineBlockTextarea {
+                                                font_size,
+                                                match_parent_font_size: true,
+                                            }
+                                        } else {
+                                            {render_inline_spans(&item.spans, state)}
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -470,8 +629,19 @@ fn render_block_preview(block: &DocumentBlock, mut state: WorkspaceState) -> Ele
                 let mut edit_idx = 0usize;
                 rsx! {
                     ul { class: "space-y-1 text-sm text-foreground/90",
-                        for item in items {
+                        for (item_idx, item) in items.iter().enumerate() {
                             {
+                                let item_edit = item_ranges.get(item_idx).and_then(|(start, end)| {
+                                    let local_start = start.saturating_sub(raw_start);
+                                    let local_end = end.saturating_sub(raw_start);
+                                    block.raw.get(local_start..local_end).map(|raw| {
+                                        (*start, *end, raw.to_string())
+                                    })
+                                });
+                                let is_editing_item = editing_list_block
+                                    && item_edit.as_ref().is_some_and(|(start, end, _)| {
+                                        editing_range == (*start, *end)
+                                    });
                                 let current_task_idx = if item.checked.is_some() {
                                     let idx = task_idx;
                                     task_idx += 1;
@@ -506,39 +676,57 @@ fn render_block_preview(block: &DocumentBlock, mut state: WorkspaceState) -> Ele
                                     item.spans.clone()
                                 };
                                 rsx! {
-                                    li { class: "flex items-start gap-2",
-                                        if let (Some(checked), Some(idx)) = (item.checked, current_task_idx) {
-                                            span {
-                                                class: "mt-1 inline-flex shrink-0",
-                                                onclick: move |e| e.stop_propagation(),
-                                                Checkbox {
-                                                    checked,
-                                                    on_checked_change: move |_| {
-                                                        state.toggle_task_checkbox(raw_start, raw_end, idx);
-                                                    },
+                                    li {
+                                        class: if is_editing_item { "list-none" } else { "flex items-start gap-2" },
+                                        onclick: move |e| {
+                                            if is_editing_item {
+                                                e.stop_propagation();
+                                            } else if editable {
+                                                if let Some((start, end, raw)) = item_edit.clone() {
+                                                    e.stop_propagation();
+                                                    state.start_editing_block(block_id, start, end, raw);
                                                 }
                                             }
-                                        } else if let Some((checked, idx)) = edit_box_state {
-                                            button {
-                                                r#type: "button",
-                                                title: "Toggle edit checkbox",
-                                                class: if checked { "text-primary mt-0.5 hover:opacity-80 cursor-pointer shrink-0" } else { "text-muted-foreground mt-0.5 hover:text-foreground cursor-pointer shrink-0" },
-                                                onclick: move |e| {
-                                                    e.stop_propagation();
-                                                    state.toggle_edit_checkbox(raw_start, raw_end, idx);
-                                                },
-                                                if checked {
-                                                    SquareCheckIcon { size: 15 }
-                                                } else {
-                                                    SquareIcon { size: 15 }
-                                                }
+                                        },
+                                        if is_editing_item {
+                                            InlineBlockTextarea {
+                                                font_size,
+                                                match_parent_font_size: true,
                                             }
                                         } else {
-                                            span { class: "text-muted-foreground mt-0.5", "•" }
-                                        }
-                                        span {
-                                            class: if item.checked == Some(true) || edit_box_state.is_some_and(|(c, _)| c) { "line-through text-muted-foreground" } else { "" },
-                                            {render_inline_spans(&display_spans, state)}
+                                            if let (Some(checked), Some(idx)) = (item.checked, current_task_idx) {
+                                                span {
+                                                    class: "mt-1 inline-flex shrink-0",
+                                                    onclick: move |e| e.stop_propagation(),
+                                                    Checkbox {
+                                                        checked,
+                                                        on_checked_change: move |_| {
+                                                            state.toggle_task_checkbox(raw_start, raw_end, idx);
+                                                        },
+                                                    }
+                                                }
+                                            } else if let Some((checked, idx)) = edit_box_state {
+                                                button {
+                                                    r#type: "button",
+                                                    title: "Toggle edit checkbox",
+                                                    class: if checked { "text-primary mt-0.5 hover:opacity-80 cursor-pointer shrink-0" } else { "text-muted-foreground mt-0.5 hover:text-foreground cursor-pointer shrink-0" },
+                                                    onclick: move |e| {
+                                                        e.stop_propagation();
+                                                        state.toggle_edit_checkbox(raw_start, raw_end, idx);
+                                                    },
+                                                    if checked {
+                                                        SquareCheckIcon { size: 15 }
+                                                    } else {
+                                                        SquareIcon { size: 15 }
+                                                    }
+                                                }
+                                            } else {
+                                                span { class: "text-muted-foreground mt-0.5", "•" }
+                                            }
+                                            span {
+                                                class: if item.checked == Some(true) || edit_box_state.is_some_and(|(c, _)| c) { "line-through text-muted-foreground" } else { "" },
+                                                {render_inline_spans(&display_spans, state)}
+                                            }
                                         }
                                     }
                                 }
@@ -2588,7 +2776,7 @@ fn NoteEmbedCard(target: String) -> Element {
                     span { class: "text-xs text-muted-foreground", "Empty note." }
                 } else {
                     for block in blocks {
-                        {render_block_preview(&block, state)}
+                        {render_block_preview(&block, state, false, 14)}
                     }
                 }
             }

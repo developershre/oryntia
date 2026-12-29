@@ -11,6 +11,16 @@ use super::persistence::{current_utc_hm, current_utc_ymd};
 use super::types::*;
 use super::workspace::WorkspaceState;
 
+fn prepare_block_edit_range(start: usize, end: usize, raw: String) -> (usize, String) {
+    if end.checked_sub(start) != Some(raw.len()) {
+        return (end, raw);
+    }
+
+    let editable_raw = raw.trim_end_matches(['\r', '\n']);
+    let trailing_line_ending_len = raw.len() - editable_raw.len();
+    (end - trailing_line_ending_len, editable_raw.to_string())
+}
+
 impl WorkspaceState {
     fn sync_renamed_markdown_title(
         &mut self,
@@ -41,6 +51,7 @@ impl WorkspaceState {
                     return;
                 }
             }
+
         };
         let updated = rename_markdown_title(&content, old_title, new_title);
         if updated == content {
@@ -257,6 +268,7 @@ impl WorkspaceState {
         if (self.editing_block_id)().is_some() {
             self.commit_block_edit();
         }
+        let (end, raw) = prepare_block_edit_range(start, end, raw);
         self.editing_block_id.set(Some(block_id));
         self.editing_block_range.set((start, end));
         self.editing_block_draft.set(raw);
@@ -1399,6 +1411,7 @@ impl WorkspaceState {
                 true
             }
         };
+
         let list: Vec<String> = self
             .bookmarked_notes
             .read()
@@ -1879,5 +1892,22 @@ impl WorkspaceState {
         self.refresh_tree();
         self.refresh_active_metadata();
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{prepare_block_edit_range, replace_block_raw};
+
+    #[test]
+    fn block_edit_keeps_trailing_line_endings_out_of_the_draft() {
+        let content = "Original line\r\n\r\n";
+        let (edit_end, draft) = prepare_block_edit_range(0, content.len(), content.to_string());
+
+        assert_eq!(draft, "Original line");
+        assert_eq!(
+            replace_block_raw(content, 0, edit_end, "Updated line"),
+            "Updated line\r\n\r\n"
+        );
     }
 }
