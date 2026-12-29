@@ -15,7 +15,6 @@ use orynthia_storage::{
 use crate::i18n::AppLanguage;
 use crate::keybindings::KeybindingsConfig;
 use super::persistence::open_app_settings_db;
-use super::template_ops::TemplateMode;
 use super::types::*;
 
 /// Centralized UI, vault, and SQLite index state for the Orynthia desktop app.
@@ -64,15 +63,8 @@ pub struct WorkspaceState {
     /// Template pre-selected in the New Note dialog (`None` = blank note).
     pub new_note_template: Signal<Option<PathBuf>>,
     pub new_canvas_dialog_open: Signal<bool>,
-<<<<<<< HEAD
     pub template_picker_open: Signal<bool>,
     pub template_picker_mode: Signal<TemplatePickerMode>,
-=======
-    // Template picker (insert into the active note or seed a new note)
-    pub template_picker_open: Signal<bool>,
-    pub template_picker_mode: Signal<TemplateMode>,
-    pub template_picker_query: Signal<String>,
->>>>>>> e7f7dabd68e02c1b62a28aa803f69b30f476d9f4
 
     // Indexed metadata for active document & vault
     pub backlinks: Signal<Vec<BacklinkRecord>>,
@@ -333,12 +325,7 @@ impl WorkspaceState {
             new_note_template: use_signal(|| None),
             new_canvas_dialog_open: use_signal(|| false),
             template_picker_open: use_signal(|| false),
-<<<<<<< HEAD
             template_picker_mode: use_signal(|| TemplatePickerMode::InsertIntoActive),
-=======
-            template_picker_mode: use_signal(TemplateMode::default),
-            template_picker_query: use_signal(String::new),
->>>>>>> e7f7dabd68e02c1b62a28aa803f69b30f476d9f4
             backlinks: use_signal(Vec::new),
             outgoing_links: use_signal(Vec::new),
             active_tags: use_signal(Vec::new),

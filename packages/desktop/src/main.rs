@@ -1,16 +1,11 @@
 use dioxus::desktop::{use_window, Config, DesktopContext, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
 
-use components::{DesktopTitlebar, TemplatePicker};
+use components::DesktopTitlebar;
 use keybindings::ShortcutAction;
 use state::{
-<<<<<<< HEAD
     open_app_settings_db, EditorMode, LeftPanel, SettingsEvent, TemplatePickerMode,
     WorkspaceState, MAX_LEFT_SIDEBAR_WIDTH, MIN_LEFT_SIDEBAR_WIDTH,
-=======
-    open_app_settings_db, EditorMode, LeftPanel, SettingsEvent, TemplateMode, WorkspaceState,
-    MAX_LEFT_SIDEBAR_WIDTH, MIN_LEFT_SIDEBAR_WIDTH,
->>>>>>> e7f7dabd68e02c1b62a28aa803f69b30f476d9f4
 };
 use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};
 use ui::components::ui::dialog::{
@@ -394,7 +389,7 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                     SettingsEvent::DailyNotesFormat(v) => listener_state.daily_notes_format.set(v),
                     SettingsEvent::TemplatesFolder(v) => listener_state.templates_folder.set(v),
                     SettingsEvent::SeedTemplates => {
-                        listener_state.seed_default_templates();
+                        listener_state.ensure_default_templates();
                     }
                     SettingsEvent::PluginBacklinks(v) => listener_state.plugin_backlinks.set(v),
                     SettingsEvent::PluginCanvas(v) => listener_state.plugin_canvas.set(v),
@@ -928,23 +923,9 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                 if (state.plugin_canvas)() {
                     commands.insert(2, ("new_canvas", "New canvas", String::new()));
                 }
-<<<<<<< HEAD
                 if (state.plugin_templates)() {
                     commands.insert(2, ("insert_template", "Templates: Insert template into current note", String::new()));
                     commands.insert(3, ("new_from_template", "Templates: Create note from template", String::new()));
-=======
-                if (state.plugin_templates)() && (state.vault)().is_some() {
-                    commands.push((
-                        "insert_template",
-                        "Insert template into note",
-                        String::new(),
-                    ));
-                    commands.push((
-                        "new_note_from_template",
-                        "New note from template",
-                        String::new(),
-                    ));
->>>>>>> e7f7dabd68e02c1b62a28aa803f69b30f476d9f4
                 }
                 #[cfg(debug_assertions)]
                 {
@@ -1188,8 +1169,8 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                                 .and_then(|value| {
                                     templates
                                         .iter()
-                                        .find(|t| t.rel_path.to_string_lossy() == value)
-                                        .map(|t| t.label.clone())
+                                        .find(|(_, rel_path)| rel_path.to_string_lossy() == value)
+                                        .map(|(name, _)| name.clone())
                                 })
                                 .unwrap_or_else(|| "No template (blank note)".to_string());
                             rsx! {
@@ -1211,11 +1192,11 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                                             SelectItem { value: "__blank__", class: "text-xs",
                                                 "No template (blank note)"
                                             }
-                                            for t in templates {
+                                            for (name, rel_path) in templates {
                                                 SelectItem {
-                                                    value: t.rel_path.to_string_lossy().to_string(),
+                                                    value: rel_path.to_string_lossy().to_string(),
                                                     class: "text-xs",
-                                                    span { class: "truncate", "{t.label}" }
+                                                    span { class: "truncate", "{name}" }
                                                 }
                                             }
                                         }
@@ -1360,7 +1341,6 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                 }
             }
 
-<<<<<<< HEAD
             // Template Picker Dialog
             Dialog {
                 open: template_picker_open,
@@ -1502,10 +1482,6 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                     }
                 }
             }
-=======
-            // Template picker (insert into note / new note from template)
-            TemplatePicker {}
->>>>>>> e7f7dabd68e02c1b62a28aa803f69b30f476d9f4
 
             // About Orynthia Dialog
             Dialog {
@@ -1547,7 +1523,7 @@ fn create_note_from_dialog(mut state: WorkspaceState, mut title_input: Signal<St
     let title = title_input();
     let template = (state.new_note_template)();
     let created = match template.as_ref() {
-        Some(rel) => state.create_note_from_template(title, Some(rel)),
+        Some(rel) => state.create_note_from_template(rel, Some(title)),
         None => state.create_new_note(title),
     };
     if created {
@@ -1567,12 +1543,6 @@ fn execute_palette_command(id: &str, mut state: WorkspaceState, win: &DesktopCon
         }
         "daily_note" => {
             state.open_today_daily_note();
-        }
-        "insert_template" => {
-            state.open_template_picker(TemplateMode::Insert);
-        }
-        "new_note_from_template" => {
-            state.open_template_picker(TemplateMode::NewNote);
         }
         "new_canvas" => {
             state.create_untitled_canvas();

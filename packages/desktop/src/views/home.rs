@@ -26,7 +26,7 @@ use ui::icons::{
 use crate::components::{DocumentView, LeftSidebar, RightSidebar};
 use crate::i18n::strings;
 use crate::keybindings::ShortcutAction;
-use crate::state::{ActivePage, EditorMode, LeftPanel, RightPanel, TemplateMode, WorkspaceState};
+use crate::state::{ActivePage, EditorMode, LeftPanel, RightPanel, WorkspaceState};
 use crate::views::{open_settings_window, AssistantView, CanvasView, DbBuilderView, GraphView};
 
 /// Primary Obsidian-inspired Orynthia workspace view.
@@ -452,7 +452,6 @@ pub fn Home() -> Element {
                                                     "{tr.add_file_property}"
                                                 }
                                                 if (state.plugin_templates)() {
-<<<<<<< HEAD
                                                     button {
                                                         r#type: "button",
                                                         class: "w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
@@ -462,35 +461,6 @@ pub fn Home() -> Element {
                                                         },
                                                         FilePlusIcon { size: 14, class: "text-muted-foreground shrink-0" }
                                                         "Insert template..."
-=======
-                                                    {
-                                                        let template_count = state.template_count();
-                                                        rsx! {
-                                                            button {
-                                                                r#type: "button",
-                                                                class: "w-full flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
-                                                                onclick: move |_| {
-                                                                    note_menu_open.set(false);
-                                                                    state.open_template_picker(TemplateMode::Insert);
-                                                                },
-                                                                span { class: "flex items-center gap-2.5 min-w-0",
-                                                                    FilePlusIcon { size: 14, class: "text-muted-foreground shrink-0" }
-                                                                    span { class: "truncate",
-                                                                        if template_count > 0 {
-                                                                            "Insert template"
-                                                                        } else {
-                                                                            "Insert template…"
-                                                                        }
-                                                                    }
-                                                                }
-                                                                if template_count > 0 {
-                                                                    span { class: "text-[10px] text-muted-foreground font-mono shrink-0",
-                                                                        "{template_count}"
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
->>>>>>> e7f7dabd68e02c1b62a28aa803f69b30f476d9f4
                                                     }
                                                 }
                                                 {
