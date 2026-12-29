@@ -1,11 +1,16 @@
 use dioxus::desktop::{use_window, Config, DesktopContext, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
 
-use components::DesktopTitlebar;
+use components::{DesktopTitlebar, TemplatePicker};
 use keybindings::ShortcutAction;
 use state::{
+<<<<<<< HEAD
     open_app_settings_db, EditorMode, LeftPanel, SettingsEvent, TemplatePickerMode,
     WorkspaceState, MAX_LEFT_SIDEBAR_WIDTH, MIN_LEFT_SIDEBAR_WIDTH,
+=======
+    open_app_settings_db, EditorMode, LeftPanel, SettingsEvent, TemplateMode, WorkspaceState,
+    MAX_LEFT_SIDEBAR_WIDTH, MIN_LEFT_SIDEBAR_WIDTH,
+>>>>>>> e7f7dabd68e02c1b62a28aa803f69b30f476d9f4
 };
 use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};
 use ui::components::ui::dialog::{
@@ -13,7 +18,8 @@ use ui::components::ui::dialog::{
 };
 use ui::components::ui::input::{Input, InputSize};
 use ui::components::ui::label::Label;
-use ui::icons::CloseIcon;
+use ui::components::ui::select::{Select, SelectContent, SelectItem, SelectTrigger};
+use ui::icons::{ChevronDownIcon, CloseIcon};
 use views::{open_settings_window, Home, WelcomeView};
 
 mod components;
@@ -387,6 +393,9 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                     SettingsEvent::DailyNotesFolder(v) => listener_state.daily_notes_folder.set(v),
                     SettingsEvent::DailyNotesFormat(v) => listener_state.daily_notes_format.set(v),
                     SettingsEvent::TemplatesFolder(v) => listener_state.templates_folder.set(v),
+                    SettingsEvent::SeedTemplates => {
+                        listener_state.seed_default_templates();
+                    }
                     SettingsEvent::PluginBacklinks(v) => listener_state.plugin_backlinks.set(v),
                     SettingsEvent::PluginCanvas(v) => listener_state.plugin_canvas.set(v),
                     SettingsEvent::PluginCommandPalette(v) => listener_state.plugin_command_palette.set(v),
@@ -919,9 +928,23 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                 if (state.plugin_canvas)() {
                     commands.insert(2, ("new_canvas", "New canvas", String::new()));
                 }
+<<<<<<< HEAD
                 if (state.plugin_templates)() {
                     commands.insert(2, ("insert_template", "Templates: Insert template into current note", String::new()));
                     commands.insert(3, ("new_from_template", "Templates: Create note from template", String::new()));
+=======
+                if (state.plugin_templates)() && (state.vault)().is_some() {
+                    commands.push((
+                        "insert_template",
+                        "Insert template into note",
+                        String::new(),
+                    ));
+                    commands.push((
+                        "new_note_from_template",
+                        "New note from template",
+                        String::new(),
+                    ));
+>>>>>>> e7f7dabd68e02c1b62a28aa803f69b30f476d9f4
                 }
                 #[cfg(debug_assertions)]
                 {
@@ -1122,6 +1145,7 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                 on_open_change: move |open: bool| {
                     if !open {
                         note_title_input.set(String::new());
+                        state.new_note_template.set(None);
                     }
                     state.new_note_dialog_open.set(open);
                 },
@@ -1147,13 +1171,57 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                             on_value_change: move |val| note_title_input.set(val),
                             onkeydown: move |e: KeyboardEvent| {
                                 if e.key() == Key::Enter {
-                                    let title = note_title_input();
-                                    if state.create_new_note(title) {
-                                        note_title_input.set(String::new());
-                                        state.new_note_dialog_open.set(false);
-                                    }
+                                    create_note_from_dialog(state, note_title_input);
                                 }
                             },
+                        }
+                    }
+                    {
+                        let templates = state.list_templates();
+                        if templates.is_empty() {
+                            rsx! {}
+                        } else {
+                            let current: Option<String> = (state.new_note_template)()
+                                .map(|p| p.to_string_lossy().to_string());
+                            let trigger_label = current
+                                .as_deref()
+                                .and_then(|value| {
+                                    templates
+                                        .iter()
+                                        .find(|t| t.rel_path.to_string_lossy() == value)
+                                        .map(|t| t.label.clone())
+                                })
+                                .unwrap_or_else(|| "No template (blank note)".to_string());
+                            rsx! {
+                                div { class: "space-y-2 pb-1",
+                                    Label { "Template" }
+                                    Select {
+                                        value: current,
+                                        on_value_change: move |id: String| {
+                                            state.new_note_template.set(
+                                                (!id.is_empty() && id != "__blank__")
+                                                    .then(|| std::path::PathBuf::from(id)),
+                                            );
+                                        },
+                                        SelectTrigger { class: "h-9 w-full justify-between px-3 text-xs",
+                                            span { class: "truncate", "{trigger_label}" }
+                                            ChevronDownIcon { size: 13, class: "text-muted-foreground shrink-0" }
+                                        }
+                                        SelectContent { class: "min-w-56 max-h-56 overflow-y-auto",
+                                            SelectItem { value: "__blank__", class: "text-xs",
+                                                "No template (blank note)"
+                                            }
+                                            for t in templates {
+                                                SelectItem {
+                                                    value: t.rel_path.to_string_lossy().to_string(),
+                                                    class: "text-xs",
+                                                    span { class: "truncate", "{t.label}" }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                     div { class: "flex justify-end gap-2 mt-2",
@@ -1161,18 +1229,13 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                             variant: ButtonVariant::Secondary,
                             onclick: move |_| {
                                 note_title_input.set(String::new());
+                                state.new_note_template.set(None);
                                 state.new_note_dialog_open.set(false);
                             },
                             "Cancel"
                         }
                         Button {
-                            onclick: move |_| {
-                                let title = note_title_input();
-                                if state.create_new_note(title) {
-                                    note_title_input.set(String::new());
-                                    state.new_note_dialog_open.set(false);
-                                }
-                            },
+                            onclick: move |_| create_note_from_dialog(state, note_title_input),
                             "Create Note"
                         }
                     }
@@ -1297,6 +1360,7 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                 }
             }
 
+<<<<<<< HEAD
             // Template Picker Dialog
             Dialog {
                 open: template_picker_open,
@@ -1438,6 +1502,10 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                     }
                 }
             }
+=======
+            // Template picker (insert into note / new note from template)
+            TemplatePicker {}
+>>>>>>> e7f7dabd68e02c1b62a28aa803f69b30f476d9f4
 
             // About Orynthia Dialog
             Dialog {
@@ -1473,6 +1541,22 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
     }
 }
 
+/// Create a note from the New Note dialog, seeding it from the selected
+/// template when one is chosen.
+fn create_note_from_dialog(mut state: WorkspaceState, mut title_input: Signal<String>) {
+    let title = title_input();
+    let template = (state.new_note_template)();
+    let created = match template.as_ref() {
+        Some(rel) => state.create_note_from_template(title, Some(rel)),
+        None => state.create_new_note(title),
+    };
+    if created {
+        title_input.set(String::new());
+        state.new_note_template.set(None);
+        state.new_note_dialog_open.set(false);
+    }
+}
+
 fn execute_palette_command(id: &str, mut state: WorkspaceState, win: &DesktopContext) {
     match id {
         "new_note" => {
@@ -1483,6 +1567,12 @@ fn execute_palette_command(id: &str, mut state: WorkspaceState, win: &DesktopCon
         }
         "daily_note" => {
             state.open_today_daily_note();
+        }
+        "insert_template" => {
+            state.open_template_picker(TemplateMode::Insert);
+        }
+        "new_note_from_template" => {
+            state.open_template_picker(TemplateMode::NewNote);
         }
         "new_canvas" => {
             state.create_untitled_canvas();

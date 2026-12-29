@@ -30,6 +30,7 @@ pub enum SettingsEvent {
     DailyNotesFolder(String),
     DailyNotesFormat(String),
     TemplatesFolder(String),
+    SeedTemplates,
     PluginBacklinks(bool),
     PluginCanvas(bool),
     PluginCommandPalette(bool),
@@ -122,4 +123,3 @@ impl TabItem {
         }
     }
 }
-

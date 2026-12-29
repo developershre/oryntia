@@ -437,6 +437,7 @@ impl WorkspaceState {
         }
     }
 
+<<<<<<< HEAD
     /// Configured templates folder name (defaults to `Templates`).
     pub fn configured_templates_folder(&self) -> String {
         let folder_name = (self.templates_folder)().trim().to_string();
@@ -786,6 +787,8 @@ impl WorkspaceState {
         false
     }
 
+=======
+>>>>>>> e7f7dabd68e02c1b62a28aa803f69b30f476d9f4
     /// Navigate to a WikiLink target (opening an existing note or canvas, or creating a new `.md` note).
     /// Returns true if a WikiLink or Embed target refers to the Database Builder (`[[Schema]]`, `[[Schema#table]]`, `[[DB]]`, `[[DB#table]]`).
     pub fn is_schema_link(target: &str) -> bool {
@@ -1825,5 +1828,4 @@ impl WorkspaceState {
         self.refresh_active_metadata();
         true
     }
-
 }

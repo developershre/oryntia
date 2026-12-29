@@ -1512,6 +1512,23 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                                     },
                                                 }
                                             }
+                                            div { class: "px-4 py-3 flex items-center justify-between gap-4",
+                                                div { class: "space-y-0.5",
+                                                    div { class: "text-sm font-medium", "Starter templates" }
+                                                    div { class: "text-xs text-muted-foreground", "Add ready-to-use Markdown templates to the open vault. Existing files are never overwritten." }
+                                                }
+                                                Button {
+                                                    variant: ButtonVariant::Secondary,
+                                                    size: ButtonSize::Sm,
+                                                    onclick: {
+                                                        let tx_p = props.tx.clone();
+                                                        move |_| {
+                                                            let _ = tx_p.send(SettingsEvent::SeedTemplates);
+                                                        }
+                                                    },
+                                                    "Add to vault"
+                                                }
+                                            }
                                         }
                                     },
                                     SettingsSection::Assistant => {
