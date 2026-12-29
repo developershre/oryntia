@@ -76,6 +76,7 @@ pub fn Home() -> Element {
                     ActivePage::Canvas => rsx! { CanvasView {} },
                     ActivePage::Assistant => rsx! { AssistantView {} },
                     ActivePage::DbBuilder => rsx! { DbBuilderView {} },
+                    ActivePage::Templates => rsx! { crate::views::TemplatesView {} },
                     ActivePage::Workspace => rsx! {
                         div { class: "flex-1 flex min-w-0 min-h-0 overflow-hidden",
                             div { class: "flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden",
@@ -451,30 +452,15 @@ pub fn Home() -> Element {
                                                     "{tr.add_file_property}"
                                                 }
                                                 if (state.plugin_templates)() {
-                                                    {
-                                                        let templates = state.list_templates();
-                                                        let first_tpl = templates.first().cloned();
-                                                        rsx! {
-                                                            button {
-                                                                r#type: "button",
-                                                                class: "w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
-                                                                onclick: move |_| {
-                                                                    note_menu_open.set(false);
-                                                                    if let Some((_, tpl_path)) = &first_tpl {
-                                                                        state.insert_template(tpl_path);
-                                                                    } else {
-                                                                        let folder = (state.templates_folder)();
-                                                                        state.notify(format!("Add .md files to {folder}/ to use templates"));
-                                                                    }
-                                                                },
-                                                                FilePlusIcon { size: 14, class: "text-muted-foreground shrink-0" }
-                                                                if let Some((name, _)) = templates.first() {
-                                                                    "Insert template: {name}"
-                                                                } else {
-                                                                    "Insert template..."
-                                                                }
-                                                            }
-                                                        }
+                                                    button {
+                                                        r#type: "button",
+                                                        class: "w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
+                                                        onclick: move |_| {
+                                                            note_menu_open.set(false);
+                                                            state.open_template_picker(crate::state::TemplatePickerMode::InsertIntoActive);
+                                                        },
+                                                        FilePlusIcon { size: 14, class: "text-muted-foreground shrink-0" }
+                                                        "Insert template..."
                                                     }
                                                 }
                                                 {
@@ -870,13 +856,25 @@ pub fn Home() -> Element {
                                                         }
                                                     }
                                                 }
-                                                Button {
-                                                    variant: ButtonVariant::Outline,
-                                                    size: ButtonSize::Sm,
-                                                    class: "h-8 text-xs gap-1.5",
-                                                    onclick: move |_| state.open_vault_dialog(),
-                                                    FolderOpenIcon { size: 13 }
-                                                    if vault.is_some() { "Switch Vault" } else { "Open Vault" }
+                                                div { class: "flex items-center gap-2 shrink-0",
+                                                    if (state.plugin_templates)() {
+                                                        Button {
+                                                            variant: ButtonVariant::Outline,
+                                                            size: ButtonSize::Sm,
+                                                            class: "h-8 text-xs gap-1.5",
+                                                            onclick: move |_| state.active_page.set(ActivePage::Templates),
+                                                            CopyIcon { size: 13 }
+                                                            "Templates"
+                                                        }
+                                                    }
+                                                    Button {
+                                                        variant: ButtonVariant::Outline,
+                                                        size: ButtonSize::Sm,
+                                                        class: "h-8 text-xs gap-1.5",
+                                                        onclick: move |_| state.open_vault_dialog(),
+                                                        FolderOpenIcon { size: 13 }
+                                                        if vault.is_some() { "Switch Vault" } else { "Open Vault" }
+                                                    }
                                                 }
                                             }
 
@@ -990,14 +988,29 @@ pub fn Home() -> Element {
                                                         for (title, rel_pb, rel) in recent_list {
                                                             {
                                                                 let rel_click = rel_pb.clone();
+                                                                let rel_remove = rel_pb.clone();
                                                                 rsx! {
-                                                                    button {
-                                                                        r#type: "button",
+                                                                    div {
                                                                         key: "nt-recent-{rel}",
-                                                                        class: "w-full px-3.5 py-2 flex items-center justify-between text-xs text-foreground hover:bg-accent/50 transition-colors cursor-pointer text-left",
-                                                                        onclick: move |_| state.open_note(rel_click.clone()),
-                                                                        span { class: "truncate font-medium", "{title}" }
-                                                                        span { class: "text-[10px] font-mono text-muted-foreground shrink-0 ml-2", "{rel}" }
+                                                                        class: "group w-full px-3.5 py-2 flex items-center justify-between gap-2 text-xs text-foreground hover:bg-accent/50 transition-colors",
+                                                                        button {
+                                                                            r#type: "button",
+                                                                            class: "flex-1 min-w-0 flex items-center justify-between gap-2 text-left cursor-pointer",
+                                                                            onclick: move |_| state.open_note(rel_click.clone()),
+                                                                            span { class: "truncate font-medium", "{title}" }
+                                                                            span { class: "text-[10px] font-mono text-muted-foreground shrink-0", "{rel}" }
+                                                                        }
+                                                                        button {
+                                                                            r#type: "button",
+                                                                            title: "Remove from recent",
+                                                                            "aria-label": "Remove from recent",
+                                                                            class: "h-5 w-5 rounded inline-flex items-center justify-center text-muted-foreground/60 opacity-60 group-hover:opacity-100 hover:bg-muted hover:text-foreground transition-all cursor-pointer shrink-0",
+                                                                            onclick: move |e| {
+                                                                                e.stop_propagation();
+                                                                                state.remove_recent_note(&rel_remove);
+                                                                            },
+                                                                            CloseIcon { size: 12 }
+                                                                        }
                                                                     }
                                                                 }
                                                             }
@@ -1034,6 +1047,14 @@ pub fn Home() -> Element {
                                 state.create_untitled_canvas();
                             },
                             "New Canvas"
+                        }
+                    }
+                    if (state.plugin_templates)() {
+                        ContextMenuItem {
+                            onclick: move |_| {
+                                state.open_template_picker(crate::state::TemplatePickerMode::CreateNewNote);
+                            },
+                            "New from Template"
                         }
                     }
                     ContextMenuItem {

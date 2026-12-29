@@ -1,7 +1,16 @@
-name: Build Packages (Windows & Linux)
+name: Build & Publish Release (Windows & Linux)
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish a GitHub Release with generated installers"
+        type: boolean
+        default: false
+      tag_name:
+        description: "Release tag when publishing via workflow_dispatch (e.g. v1.0.0)"
+        type: string
+        default: ""
   push:
     branches:
       - main
@@ -16,8 +25,36 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  check:
+    name: Workspace Check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: linux-check
+
+      - name: Install Linux GTK / WebKit dev headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            libssl-dev
+
+      - name: Check workspace crates
+        run: cargo check --workspace --all-targets
+
   windows:
     name: Windows (.msi, .exe)
+    needs: check
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -36,11 +73,11 @@ jobs:
           path: |
             ~/.cargo/bin/dx.exe
             ~/.dx/tools
-          key: ${{ runner.os }}-dx-0.7
+          key: ${{ runner.os }}-dx-0.7.1
 
       - name: Install Dioxus CLI
         if: steps.dx-cache.outputs.cache-hit != 'true'
-        run: cargo install dioxus-cli --locked
+        run: cargo install dioxus-cli --version 0.7.1 --locked
 
       - name: Build Windows .msi and .exe packages
         shell: pwsh
@@ -55,6 +92,7 @@ jobs:
 
   linux:
     name: Linux (.deb, .rpm, .AppImage)
+    needs: check
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -91,11 +129,11 @@ jobs:
           path: |
             ~/.cargo/bin/dx
             ~/.dx/tools
-          key: ${{ runner.os }}-dx-0.7
+          key: ${{ runner.os }}-dx-0.7.1
 
       - name: Install Dioxus CLI
         if: steps.dx-cache.outputs.cache-hit != 'true'
-        run: cargo install dioxus-cli --locked
+        run: cargo install dioxus-cli --version 0.7.1 --locked
 
       - name: Build Linux .deb, .rpm, and .AppImage packages
         run: |
@@ -112,10 +150,26 @@ jobs:
   release:
     name: Publish GitHub Release
     needs: [windows, linux]
-    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    if: >
+      (github.ref_type == 'tag' && startsWith(github.ref_name, 'v')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish_release == true)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Resolve release tag
+        id: meta
+        shell: bash
+        run: |
+          if [[ "${{ github.ref_type }}" == "tag" ]]; then
+            TAG="${{ github.ref_name }}"
+          elif [[ -n "${{ inputs.tag_name }}" ]]; then
+            TAG="${{ inputs.tag_name }}"
+          else
+            VER="$(sed -n '/^\[workspace\.package\]/,/^\[/{s/^[[:space:]]*version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p}' Cargo.toml | head -n 1)"
+            TAG="v${VER}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
       - uses: actions/download-artifact@v4
         with:
@@ -136,7 +190,7 @@ jobs:
               echo "---"
               echo ""
             fi
-            echo "## Package Downloads (${{ github.ref_name }})"
+            echo "## Package Downloads (${{ steps.meta.outputs.tag }})"
             echo ""
             echo "| Platform | Format | File |"
             echo "|---|---|---|"
@@ -161,8 +215,8 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
-          name: Orynthia ${{ github.ref_name }}
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Orynthia ${{ steps.meta.outputs.tag }}
           body_path: dist/RELEASE_NOTES.md
           generate_release_notes: true
           draft: false

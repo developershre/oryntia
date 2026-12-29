@@ -14,10 +14,6 @@ use ui::components::ui::dropdown::{
 };
 use ui::components::ui::input::Input;
 use ui::components::ui::kbd::Kbd;
-use ui::components::ui::menubar::{
-    Menubar, MenubarContent, MenubarItem, MenubarMenu, MenubarSeparator, MenubarShortcut,
-    MenubarTrigger,
-};
 use ui::components::ui::scroll_area::{ScrollArea, ScrollAreaOrientation, ScrollAreaViewport};
 use ui::components::ui::switch::Switch;
 use ui::icons::{
@@ -329,9 +325,6 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
     let window = use_window();
     let win_drag = window.clone();
     let win_dbl = window.clone();
-    let win_min = window.clone();
-    let win_max = window.clone();
-    let win_close = window.clone();
     let win_close_ctx = window.clone();
     let win_esc = window.clone();
     let win_devtools = window.clone();
@@ -343,8 +336,6 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
 
     let tx_dark = props.tx.clone();
     let db_dark = props.app_db.clone();
-    let tx_dark_menu = props.tx.clone();
-    let db_dark_menu = props.app_db.clone();
     let tx_dark_ctx = props.tx.clone();
     let db_dark_ctx = props.app_db.clone();
     let tx_left = props.tx.clone();

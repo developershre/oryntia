@@ -7,7 +7,7 @@ use orynthia_core::{
     replace_block_raw, DocumentKind, VaultManager, VaultNode,
 };
 
-use super::persistence::current_utc_ymd;
+use super::persistence::{current_utc_hm, current_utc_ymd};
 use super::types::*;
 use super::workspace::WorkspaceState;
 
@@ -437,49 +437,142 @@ impl WorkspaceState {
         }
     }
 
-    /// List `.md` templates in the configured `Templates/` folder.
+    /// Configured templates folder name (defaults to `Templates`).
+    pub fn configured_templates_folder(&self) -> String {
+        let folder_name = (self.templates_folder)().trim().to_string();
+        if folder_name.is_empty() {
+            "Templates".to_string()
+        } else {
+            folder_name
+        }
+    }
+
+    /// Open the Template Picker modal if the Templates core plugin is enabled.
+    pub fn open_template_picker(&mut self, mode: TemplatePickerMode) {
+        if !(self.plugin_templates)() {
+            self.notify("Templates plugin is disabled in Settings");
+            return;
+        }
+        if mode == TemplatePickerMode::InsertIntoActive && (self.active_note_path)().is_none() {
+            self.notify("Open a note first to insert a template");
+            return;
+        }
+        self.template_picker_mode.set(mode);
+        self.template_picker_open.set(true);
+    }
+
+    /// List `.md` templates in the configured `Templates/` folder (including subfolders).
     pub fn list_templates(&self) -> Vec<(String, PathBuf)> {
         let Some(info) = (self.vault)() else {
             return Vec::new();
         };
-        let folder_name = (self.templates_folder)().trim().to_string();
-        let folder = if folder_name.is_empty() {
-            "Templates".to_string()
-        } else {
-            folder_name
-        };
+        let folder = self.configured_templates_folder();
         let dir = info.root_path.join(&folder);
-        let Ok(entries) = std::fs::read_dir(&dir) else {
+        if !dir.is_dir() {
             return Vec::new();
-        };
+        }
         let mut out = Vec::new();
-        for entry in entries.flatten() {
-            let p = entry.path();
-            if p.is_file()
-                && p.extension()
-                    .and_then(|s| s.to_str())
-                    .is_some_and(|e| e.eq_ignore_ascii_case("md"))
-            {
-                if let Ok(rel) = p.strip_prefix(&info.root_path) {
-                    let name = p
-                        .file_stem()
+        let mut stack = vec![dir.clone()];
+        while let Some(cur) = stack.pop() {
+            let Ok(entries) = std::fs::read_dir(&cur) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if p.is_file()
+                    && p.extension()
                         .and_then(|s| s.to_str())
-                        .unwrap_or("Template")
-                        .to_string();
-                    out.push((name, rel.to_path_buf()));
+                        .is_some_and(|e| e.eq_ignore_ascii_case("md"))
+                {
+                    if let Ok(rel_to_vault) = p.strip_prefix(&info.root_path) {
+                        let display = p
+                            .strip_prefix(&dir)
+                            .ok()
+                            .and_then(|r| r.with_extension("").to_str().map(|s| s.replace('\\', "/")))
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or_else(|| {
+                                p.file_stem()
+                                    .and_then(|s| s.to_str())
+                                    .unwrap_or("Template")
+                                    .to_string()
+                            });
+                        out.push((display, rel_to_vault.to_path_buf()));
+                    }
                 }
             }
         }
-        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out.sort_by_key(|a| a.0.to_ascii_lowercase());
         out
     }
 
-    /// Insert a template from `template_rel` into the active note, substituting `{{title}}` and `{{date}}`.
-    pub fn insert_template(&mut self, template_rel: &std::path::Path) {
-        if !(self.active_doc_editable)() {
-            self.notify("Active document is read-only");
-            return;
+    fn expand_template_vars(&self, raw: &str, title: &str) -> String {
+        let (y, m, d) = current_utc_ymd();
+        let (hh, mm) = current_utc_hm();
+        let date = format!("{y:04}-{m:02}-{d:02}");
+        let time = format!("{hh:02}:{mm:02}");
+        raw.replace("{{title}}", title)
+            .replace("{{date}}", &date)
+            .replace("{{time}}", &time)
+    }
+
+    /// Create starter Markdown templates in the configured `Templates/` folder without overwriting existing files.
+    pub fn ensure_default_templates(&mut self) -> usize {
+        if !self.ensure_workspace() {
+            return 0;
         }
+        let Some(info) = (self.vault)() else {
+            return 0;
+        };
+        let folder = self.configured_templates_folder();
+        let dir = info.root_path.join(&folder);
+        if let Err(err) = std::fs::create_dir_all(&dir) {
+            self.notify(format!("Could not create {folder}/: {err}"));
+            return 0;
+        }
+
+        let starters: [(&str, &str); 4] = [
+            (
+                "Default.md",
+                "---\ntitle: {{title}}\ncreated: {{date}}\ntags: []\n---\n\n# {{title}}\n\n",
+            ),
+            (
+                "Meeting Notes.md",
+                "---\ntitle: {{title}}\ndate: {{date}}\ntags:\n  - meeting\n---\n\n# {{title}}\n\n**Date:** {{date}} {{time}}\n**Attendees:**\n-\n\n## Agenda\n-\n\n## Notes\n-\n\n## Action Items\n- [ ] \n",
+            ),
+            (
+                "Project.md",
+                "---\ntitle: {{title}}\ncreated: {{date}}\nstatus: active\ntags:\n  - project\n---\n\n# {{title}}\n\n## Overview\n\n## Goals\n- [ ] \n\n## Resources & Links\n-\n",
+            ),
+            (
+                "Daily Note.md",
+                "---\ndate: {{date}}\ntags:\n  - daily\n---\n\n# {{date}}\n\n## Top Priorities\n- [ ] \n\n## Notes\n-\n\n## End of Day\n-\n",
+            ),
+        ];
+
+        let mut created = 0usize;
+        for (filename, body) in starters {
+            let target = dir.join(filename);
+            if !target.exists() && std::fs::write(&target, body).is_ok() {
+                created += 1;
+                if let (Some(database), Ok(rel)) = ((self.db)(), target.strip_prefix(&info.root_path)) {
+                    let _ = database.index_document(rel, DocumentKind::Markdown, body);
+                }
+            }
+        }
+        self.refresh_tree();
+        self.refresh_active_metadata();
+        if created > 0 {
+            self.notify(format!("Created {created} starter template(s) in {folder}/"));
+        } else {
+            self.notify(format!("Starter templates already exist in {folder}/"));
+        }
+        created
+    }
+
+    /// Insert a template from `template_rel` into the active note, substituting `{{title}}`, `{{date}}`, and `{{time}}`.
+    pub fn insert_template(&mut self, template_rel: &std::path::Path) {
         let Some(info) = (self.vault)() else {
             return;
         };
@@ -487,12 +580,23 @@ impl WorkspaceState {
             self.notify("Could not read template file");
             return;
         };
+        self.insert_template_content(&raw);
+    }
+
+    /// Insert raw template content into the active note, substituting `{{title}}`, `{{date}}`, and `{{time}}`.
+    pub fn insert_template_content(&mut self, raw: &str) {
+        if !(self.plugin_templates)() {
+            self.notify("Templates plugin is disabled in Settings");
+            return;
+        }
+        if !(self.active_doc_editable)() {
+            self.notify("Active document is read-only");
+            return;
+        }
         let title = (self.active_note_path)()
             .and_then(|p| p.file_stem().and_then(|s| s.to_str()).map(|s| s.to_string()))
             .unwrap_or_else(|| "Untitled".to_string());
-        let (y, m, d) = current_utc_ymd();
-        let date = format!("{y:04}-{m:02}-{d:02}");
-        let expanded = raw.replace("{{title}}", &title).replace("{{date}}", &date);
+        let expanded = self.expand_template_vars(raw, &title);
 
         self.push_note_undo();
         let mut cur = (self.active_note_content)();
@@ -503,6 +607,183 @@ impl WorkspaceState {
         self.active_note_content.set(cur);
         self.is_dirty.set(true);
         self.notify("Template inserted");
+    }
+
+    /// Create a new Markdown note initialized from `template_rel` and open it.
+    pub fn create_note_from_template(
+        &mut self,
+        template_rel: &std::path::Path,
+        custom_title: Option<String>,
+    ) -> bool {
+        let Some(info) = (self.vault)() else {
+            return false;
+        };
+        let Ok(raw) = std::fs::read_to_string(info.root_path.join(template_rel)) else {
+            self.notify("Could not read template file");
+            return false;
+        };
+        let default_title = template_rel
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("Untitled");
+        self.create_note_from_template_content(default_title, &raw, custom_title)
+    }
+
+    /// Create a new Markdown note from raw template content and open it.
+    pub fn create_note_from_template_content(
+        &mut self,
+        default_title: &str,
+        raw: &str,
+        custom_title: Option<String>,
+    ) -> bool {
+        if !(self.plugin_templates)() {
+            self.notify("Templates plugin is disabled in Settings");
+            return false;
+        }
+        if !self.ensure_workspace() {
+            return false;
+        }
+        let Some(info) = (self.vault)() else {
+            return false;
+        };
+
+        let base_title = custom_title
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| default_title.to_string());
+
+        let dir_str = (self.new_note_folder)().trim().to_string();
+        let target_dir = if dir_str.is_empty() {
+            info.root_path.clone()
+        } else {
+            info.root_path.join(&dir_str)
+        };
+        if let Err(err) = std::fs::create_dir_all(&target_dir) {
+            self.notify(format!("Could not create note folder: {err}"));
+            return false;
+        }
+
+        let mut candidate = base_title.clone();
+        let mut idx = 1usize;
+        while target_dir.join(format!("{candidate}.md")).exists() {
+            candidate = format!("{base_title} {idx}");
+            idx += 1;
+        }
+
+        let full_path = target_dir.join(format!("{candidate}.md"));
+        let expanded = self.expand_template_vars(raw, &candidate);
+        if let Err(err) = std::fs::write(&full_path, &expanded) {
+            self.notify(format!("Could not create note from template: {err}"));
+            return false;
+        }
+
+        if let Ok(rel_path) = full_path.strip_prefix(&info.root_path) {
+            let rel_buf = rel_path.to_path_buf();
+            if let Some(database) = (self.db)() {
+                let _ = database.index_document(&rel_buf, DocumentKind::Markdown, &expanded);
+            }
+            self.refresh_tree();
+            self.open_note(rel_buf);
+            self.notify(format!("Created {candidate}.md from template"));
+            return true;
+        }
+        false
+    }
+
+    /// Create a new `.canvas` file from serialized JSON template content and open it.
+    pub fn create_canvas_from_template_content(
+        &mut self,
+        default_title: &str,
+        json_content: &str,
+        custom_title: Option<String>,
+    ) -> bool {
+        if !(self.plugin_templates)() {
+            self.notify("Templates plugin is disabled in Settings");
+            return false;
+        }
+        if !self.ensure_workspace() {
+            return false;
+        }
+        let Some(info) = (self.vault)() else {
+            return false;
+        };
+        let base_title = custom_title
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| default_title.to_string());
+
+        let mut candidate = base_title.clone();
+        let mut idx = 1usize;
+        while info.root_path.join(format!("{candidate}.canvas")).exists() {
+            candidate = format!("{base_title} {idx}");
+            idx += 1;
+        }
+
+        let full_path = info.root_path.join(format!("{candidate}.canvas"));
+        if let Err(err) = std::fs::write(&full_path, json_content) {
+            self.notify(format!("Could not create canvas from template: {err}"));
+            return false;
+        }
+
+        if let Ok(rel_path) = full_path.strip_prefix(&info.root_path) {
+            let rel_buf = rel_path.to_path_buf();
+            if let Some(database) = (self.db)() {
+                let _ = database.index_document(&rel_buf, DocumentKind::Canvas, json_content);
+            }
+            self.refresh_tree();
+            self.open_note(rel_buf);
+            self.notify(format!("Created {candidate}.canvas from template"));
+            return true;
+        }
+        false
+    }
+
+    /// Create a new `.dbschema` file from serialized JSON template content and open it.
+    pub fn create_db_schema_from_template_content(
+        &mut self,
+        default_title: &str,
+        json_content: &str,
+        custom_title: Option<String>,
+    ) -> bool {
+        if !(self.plugin_templates)() {
+            self.notify("Templates plugin is disabled in Settings");
+            return false;
+        }
+        if !self.ensure_workspace() {
+            return false;
+        }
+        let Some(info) = (self.vault)() else {
+            return false;
+        };
+        let base_title = custom_title
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| default_title.to_string());
+
+        let mut candidate = base_title.clone();
+        let mut idx = 1usize;
+        while info.root_path.join(format!("{candidate}.dbschema")).exists() {
+            candidate = format!("{base_title} {idx}");
+            idx += 1;
+        }
+
+        let full_path = info.root_path.join(format!("{candidate}.dbschema"));
+        if let Err(err) = std::fs::write(&full_path, json_content) {
+            self.notify(format!("Could not create schema from template: {err}"));
+            return false;
+        }
+
+        if let Ok(rel_path) = full_path.strip_prefix(&info.root_path) {
+            let rel_buf = rel_path.to_path_buf();
+            if let Some(database) = (self.db)() {
+                let _ = database.index_document(&rel_buf, DocumentKind::Markdown, json_content);
+            }
+            self.refresh_tree();
+            self.open_note(rel_buf);
+            self.notify(format!("Created {candidate}.dbschema from template"));
+            return true;
+        }
+        false
     }
 
     /// Navigate to a WikiLink target (opening an existing note or canvas, or creating a new `.md` note).
@@ -644,6 +925,66 @@ impl WorkspaceState {
             self.active_note_content.set(updated);
             self.is_dirty.set(true);
         }
+    }
+
+    /// Toggle an edit/note checkbox (`- [e] ` <-> `- [E] `) directly from Preview mode.
+    pub fn toggle_edit_checkbox(&mut self, raw_start: usize, raw_end: usize, item_index: usize) {
+        if !(self.active_doc_editable)() {
+            return;
+        }
+        let current = (self.active_note_content)();
+        let start = raw_start.min(current.len());
+        let end = raw_end.min(current.len()).max(start);
+        let slice = &current[start..end];
+
+        let mut seen = 0usize;
+        let mut new_slice = String::with_capacity(slice.len());
+        for line in slice.split_inclusive('\n') {
+            let trimmed_start = line.trim_start();
+            let indent_len = line.len() - trimmed_start.len();
+            let is_edit = trimmed_start.starts_with("- [e] ")
+                || trimmed_start.starts_with("* [e] ")
+                || trimmed_start.starts_with("- [E] ")
+                || trimmed_start.starts_with("* [E] ");
+            if is_edit {
+                if seen == item_index {
+                    new_slice.push_str(&line[..indent_len]);
+                    let bullet = &trimmed_start[..2];
+                    let checked = trimmed_start.as_bytes()[3] == b'E';
+                    new_slice.push_str(bullet);
+                    new_slice.push_str(if checked { "[e] " } else { "[E] " });
+                    new_slice.push_str(&trimmed_start[6..]);
+                } else {
+                    new_slice.push_str(line);
+                }
+                seen += 1;
+            } else {
+                new_slice.push_str(line);
+            }
+        }
+
+        let updated = replace_block_raw(&current, start, end, &new_slice);
+        if updated != current {
+            self.active_note_content.set(updated);
+            self.is_dirty.set(true);
+        }
+    }
+
+    /// Insert an edit/note checkbox (`- [e] `) into the active note.
+    pub fn insert_edit_checkbox(&mut self) {
+        if (self.active_note_path)().is_none() || !(self.active_doc_editable)() {
+            self.notify("Open an editable note to insert an edit checkbox");
+            return;
+        }
+        self.push_note_undo();
+        let mut cur = (self.active_note_content)();
+        if !cur.is_empty() && !cur.ends_with('\n') {
+            cur.push('\n');
+        }
+        cur.push_str("- [e] ");
+        self.active_note_content.set(cur);
+        self.is_dirty.set(true);
+        self.notify("Inserted edit checkbox (- [e] )");
     }
 
     /// Save the currently active document to disk and update `.oryntia/index.json`.
@@ -834,7 +1175,6 @@ impl WorkspaceState {
             }
             idx += 1;
         };
-        self.left_sidebar_open.set(false);
         self.left_panel.set(LeftPanel::Explorer);
         match VaultManager::create_note(&info.root_path, dir.as_deref(), &title) {
             Ok(rel_path) => {
@@ -948,7 +1288,6 @@ impl WorkspaceState {
             }
             idx += 1;
         };
-        self.left_sidebar_open.set(false);
         self.left_panel.set(LeftPanel::Explorer);
         match VaultManager::create_canvas(&info.root_path, dir.as_deref(), &title) {
             Ok(rel_path) => {
@@ -1038,7 +1377,7 @@ impl WorkspaceState {
                 cur = p.parent();
             }
         }
-        self.left_sidebar_open.set(false);
+        self.left_sidebar_open.set(true);
         self.left_panel.set(LeftPanel::Explorer);
         let _ = dioxus::document::eval(
             "requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector('[data-active-nav=\"true\"]')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })));",
@@ -1352,7 +1691,7 @@ impl WorkspaceState {
                 if let Some(p) = parent {
                     self.collapsed_folders.write().remove(&p);
                 }
-                self.left_sidebar_open.set(false);
+                self.left_sidebar_open.set(true);
                 self.left_panel.set(LeftPanel::Explorer);
                 self.pending_folder_rename.set(Some(rel_path));
                 self.refresh_tree();

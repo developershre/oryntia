@@ -210,3 +210,14 @@ pub(super) fn current_utc_ymd() -> (i32, u32, u32) {
     let year = (y + if m <= 2 { 1 } else { 0 }) as i32;
     (year, m, d)
 }
+
+pub(super) fn current_utc_hm() -> (u32, u32) {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let day_secs = secs % 86_400;
+    let h = (day_secs / 3_600) as u32;
+    let m = ((day_secs % 3_600) / 60) as u32;
+    (h, m)
+}

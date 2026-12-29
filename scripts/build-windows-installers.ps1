@@ -88,7 +88,7 @@ if ((Test-Path $nsiPath) -and (Test-Path $iconPath)) {
     # Only run WebView2 offline installer if WebView2 Runtime is not already installed (avoids UAC/already-installed errors)
     $webview2InstallerPath = Join-Path $env:USERPROFILE ".dx\tools\MicrosoftEdgeWebView2RuntimeInstaller_x64.exe"
     $webview2Pattern = '(?s); WebView2 installation.*?Delete "\$TEMP\\MicrosoftEdgeWebView2RuntimeInstaller_x64\.exe"'
-    if ($nsi -match $webview2Pattern) {
+    if (($nsi -match $webview2Pattern) -and (Test-Path $webview2InstallerPath)) {
         $webview2Safe = @'
     ; WebView2 installation (skip if already installed)
     ReadRegStr $0 HKLM "SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"

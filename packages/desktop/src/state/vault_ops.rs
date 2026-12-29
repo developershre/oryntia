@@ -306,6 +306,16 @@ impl WorkspaceState {
         }
     }
 
+    /// Remove a document from the recent notes list.
+    pub fn remove_recent_note(&mut self, rel_path: &std::path::Path) {
+        if let Some(database) = (self.db)() {
+            let _ = database.remove_recent_note(rel_path);
+            if let Ok(recent) = database.recent_notes(5) {
+                self.recent_notes.set(recent);
+            }
+        }
+    }
+
     /// Select or clear a tag filter in the Tags panel.
     pub fn select_tag(&mut self, tag: Option<String>) {
         match (&tag, (self.db)()) {

@@ -51,6 +51,14 @@ pub enum PendingDelete {
     Folder(PathBuf),
 }
 
+/// Action mode for the Templates picker modal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TemplatePickerMode {
+    #[default]
+    InsertIntoActive,
+    CreateNewNote,
+}
+
 /// Active top-level page in Orynthia.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ActivePage {
@@ -60,6 +68,7 @@ pub enum ActivePage {
     Canvas,
     Assistant,
     DbBuilder,
+    Templates,
 }
 
 /// Editor presentation mode for the central workspace.

@@ -61,6 +61,8 @@ pub struct WorkspaceState {
     pub search_query: Signal<String>,
     pub new_note_dialog_open: Signal<bool>,
     pub new_canvas_dialog_open: Signal<bool>,
+    pub template_picker_open: Signal<bool>,
+    pub template_picker_mode: Signal<TemplatePickerMode>,
 
     // Indexed metadata for active document & vault
     pub backlinks: Signal<Vec<BacklinkRecord>>,
@@ -319,6 +321,8 @@ impl WorkspaceState {
             search_query: use_signal(String::new),
             new_note_dialog_open: use_signal(|| false),
             new_canvas_dialog_open: use_signal(|| false),
+            template_picker_open: use_signal(|| false),
+            template_picker_mode: use_signal(|| TemplatePickerMode::InsertIntoActive),
             backlinks: use_signal(Vec::new),
             outgoing_links: use_signal(Vec::new),
             active_tags: use_signal(Vec::new),

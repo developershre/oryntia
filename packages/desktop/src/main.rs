@@ -4,8 +4,8 @@ use dioxus::prelude::*;
 use components::DesktopTitlebar;
 use keybindings::ShortcutAction;
 use state::{
-    open_app_settings_db, EditorMode, LeftPanel, SettingsEvent, WorkspaceState,
-    MAX_LEFT_SIDEBAR_WIDTH, MIN_LEFT_SIDEBAR_WIDTH,
+    open_app_settings_db, EditorMode, LeftPanel, SettingsEvent, TemplatePickerMode,
+    WorkspaceState, MAX_LEFT_SIDEBAR_WIDTH, MIN_LEFT_SIDEBAR_WIDTH,
 };
 use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};
 use ui::components::ui::dialog::{
@@ -445,10 +445,13 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
     let about_open = (state.about_open)();
     let new_note_open = (state.new_note_dialog_open)();
     let new_canvas_open = (state.new_canvas_dialog_open)();
+    let template_picker_open = (state.template_picker_open)();
     let command_palette_open = (state.command_palette_open)();
 
     let mut note_title_input = use_signal(String::new);
     let mut canvas_title_input = use_signal(String::new);
+    let mut tpl_query = use_signal(String::new);
+    let mut tpl_note_title = use_signal(String::new);
     let mut cmd_query = use_signal(String::new);
     let mut cmd_selected = use_signal(|| 0usize);
     let mut goto_line_input = use_signal(String::new);
@@ -773,6 +776,11 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                             state.go_forward();
                             return;
                         }
+                        ShortcutAction::InsertEditCheckbox => {
+                            e.prevent_default();
+                            state.insert_edit_checkbox();
+                            return;
+                        }
                         ShortcutAction::CommitBlockEdit => {}
                     }
                 }
@@ -881,6 +889,7 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                 let kb = (state.keybindings)();
                 let mut commands: Vec<(&'static str, &'static str, String)> = vec![
                     ("new_note", "New note", kb.get(ShortcutAction::NewNote)),
+                    ("insert_edit_checkbox", "Insert edit/note checkbox (- [e] )", kb.get(ShortcutAction::InsertEditCheckbox)),
                     ("new_folder", "New folder", kb.get(ShortcutAction::NewFolder)),
                     ("new_tab", "New tab", kb.get(ShortcutAction::NewTab)),
                     ("close_tab", "Close current tab", kb.get(ShortcutAction::CloseTab)),
@@ -909,6 +918,10 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                 }
                 if (state.plugin_canvas)() {
                     commands.insert(2, ("new_canvas", "New canvas", String::new()));
+                }
+                if (state.plugin_templates)() {
+                    commands.insert(2, ("insert_template", "Templates: Insert template into current note", String::new()));
+                    commands.insert(3, ("new_from_template", "Templates: Create note from template", String::new()));
                 }
                 #[cfg(debug_assertions)]
                 {
@@ -1284,6 +1297,148 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                 }
             }
 
+            // Template Picker Dialog
+            Dialog {
+                open: template_picker_open,
+                on_open_change: move |open: bool| {
+                    if !open {
+                        tpl_query.set(String::new());
+                        tpl_note_title.set(String::new());
+                    }
+                    state.template_picker_open.set(open);
+                },
+                DialogOverlay {
+                    dismiss: DismissBehavior {
+                        escape_key: true,
+                        outside_pointer: true,
+                        focus_outside: false,
+                    },
+                }
+                DialogContent { class: "max-w-md",
+                    {
+                        let mode = (state.template_picker_mode)();
+                        let templates = state.list_templates();
+                        let q = tpl_query().trim().to_ascii_lowercase();
+                        let filtered_tpls: Vec<_> = templates
+                            .into_iter()
+                            .filter(|(name, _)| q.is_empty() || name.to_ascii_lowercase().contains(&q))
+                            .collect();
+                        let folder = state.configured_templates_folder();
+                        rsx! {
+                            div { class: "flex flex-col space-y-1.5 text-center sm:text-left",
+                                DialogTitle {
+                                    if mode == TemplatePickerMode::InsertIntoActive {
+                                        "Insert Template"
+                                    } else {
+                                        "New Note from Template"
+                                    }
+                                }
+                                DialogDescription {
+                                    "Choose a template from {folder}/. Supports {{title}}, {{date}}, and {{time}}."
+                                }
+                            }
+
+                            div { class: "space-y-3 py-2",
+                                if mode == TemplatePickerMode::CreateNewNote {
+                                    Input {
+                                        size: InputSize::Sm,
+                                        placeholder: "New note title (optional, defaults to template name)...",
+                                        class: "h-9 px-3.5 text-xs",
+                                        value: tpl_note_title(),
+                                        on_value_change: move |v| tpl_note_title.set(v),
+                                    }
+                                }
+
+                                Input {
+                                    size: InputSize::Sm,
+                                    placeholder: "Filter templates...",
+                                    class: "h-9 px-3.5 text-xs",
+                                    value: tpl_query(),
+                                    on_value_change: move |v| tpl_query.set(v),
+                                    onmounted: move |evt: MountedEvent| {
+                                        spawn(async move {
+                                            let _ = evt.set_focus(true).await;
+                                        });
+                                    },
+                                }
+
+                                if filtered_tpls.is_empty() {
+                                    div { class: "rounded-lg border border-dashed border-border p-5 text-center space-y-3",
+                                        p { class: "text-xs text-muted-foreground",
+                                            "No Markdown templates found in {folder}/."
+                                        }
+                                        Button {
+                                            variant: ButtonVariant::Secondary,
+                                            size: ButtonSize::Sm,
+                                            class: "text-xs",
+                                            onclick: move |_| {
+                                                state.ensure_default_templates();
+                                            },
+                                            "Create Starter Templates"
+                                        }
+                                    }
+                                } else {
+                                    div { class: "max-h-60 overflow-y-auto space-y-1 pr-1",
+                                        for (name, rel_path) in filtered_tpls {
+                                            {
+                                                let path_click = rel_path.clone();
+                                                let rel_label = rel_path.to_string_lossy().replace('\\', "/");
+                                                rsx! {
+                                                    button {
+                                                        r#type: "button",
+                                                        class: "w-full flex items-center justify-between gap-2 rounded-md px-3 py-2 text-left hover:bg-accent/70 cursor-pointer transition-colors",
+                                                        onclick: move |_| {
+                                                            if mode == TemplatePickerMode::InsertIntoActive {
+                                                                state.insert_template(&path_click);
+                                                            } else {
+                                                                let custom = tpl_note_title();
+                                                                let title_opt = if custom.trim().is_empty() {
+                                                                    None
+                                                                } else {
+                                                                    Some(custom)
+                                                                };
+                                                                state.create_note_from_template(&path_click, title_opt);
+                                                            }
+                                                            tpl_query.set(String::new());
+                                                            tpl_note_title.set(String::new());
+                                                            state.template_picker_open.set(false);
+                                                        },
+                                                        span { class: "text-xs font-medium text-foreground truncate", "{name}" }
+                                                        span { class: "text-[11px] font-mono text-muted-foreground truncate shrink-0 max-w-44", "{rel_label}" }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            div { class: "flex items-center justify-between gap-2 mt-1",
+                                Button {
+                                    variant: ButtonVariant::Ghost,
+                                    size: ButtonSize::Sm,
+                                    class: "text-xs text-muted-foreground",
+                                    onclick: move |_| {
+                                        state.ensure_default_templates();
+                                    },
+                                    "+ Starter Templates"
+                                }
+                                Button {
+                                    variant: ButtonVariant::Secondary,
+                                    size: ButtonSize::Sm,
+                                    onclick: move |_| {
+                                        tpl_query.set(String::new());
+                                        tpl_note_title.set(String::new());
+                                        state.template_picker_open.set(false);
+                                    },
+                                    "Cancel"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // About Orynthia Dialog
             Dialog {
                 open: about_open,
@@ -1323,11 +1478,20 @@ fn execute_palette_command(id: &str, mut state: WorkspaceState, win: &DesktopCon
         "new_note" => {
             state.create_untitled_note();
         }
+        "insert_edit_checkbox" => {
+            state.insert_edit_checkbox();
+        }
         "daily_note" => {
             state.open_today_daily_note();
         }
         "new_canvas" => {
             state.create_untitled_canvas();
+        }
+        "insert_template" => {
+            state.open_template_picker(TemplatePickerMode::InsertIntoActive);
+        }
+        "new_from_template" => {
+            state.open_template_picker(TemplatePickerMode::CreateNewNote);
         }
         "new_folder" => {
             state.create_untitled_folder();

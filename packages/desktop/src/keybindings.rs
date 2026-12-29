@@ -36,6 +36,7 @@ pub enum ShortcutAction {
     SelectAll,
     OpenSettings,
     CommitBlockEdit,
+    InsertEditCheckbox,
 }
 
 impl ShortcutAction {
@@ -70,6 +71,7 @@ impl ShortcutAction {
         Self::SelectAll,
         Self::OpenSettings,
         Self::CommitBlockEdit,
+        Self::InsertEditCheckbox,
     ];
 
     pub const fn id(self) -> &'static str {
@@ -104,6 +106,7 @@ impl ShortcutAction {
             Self::SelectAll => "select_all",
             Self::OpenSettings => "open_settings",
             Self::CommitBlockEdit => "commit_block_edit",
+            Self::InsertEditCheckbox => "insert_edit_checkbox",
         }
     }
 
@@ -139,6 +142,7 @@ impl ShortcutAction {
             Self::SelectAll => "Select all",
             Self::OpenSettings => "Open Settings window",
             Self::CommitBlockEdit => "Commit inline block edit",
+            Self::InsertEditCheckbox => "Insert edit/note checkbox (- [e] )",
         }
     }
 
@@ -175,6 +179,7 @@ impl ShortcutAction {
             Self::SelectAll => "ctrl+a",
             Self::OpenSettings => "ctrl+,",
             Self::CommitBlockEdit => "ctrl+enter",
+            Self::InsertEditCheckbox => "ctrl+shift+e",
         }
     }
 }

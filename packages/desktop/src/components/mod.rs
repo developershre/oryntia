@@ -7,7 +7,7 @@ pub mod right_sidebar;
 pub mod titlebar;
 
 pub use assistant_panel::AssistantChat;
-pub use document_view::DocumentView;
+pub use document_view::{CanvasPreviewSurface, DbSchemaPreviewSurface, DocumentView};
 pub use left_sidebar::LeftSidebar;
 pub use media_viewer::MediaViewer;
 pub use pdf_viewer::PdfViewer;

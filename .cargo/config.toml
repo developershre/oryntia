@@ -1,0 +1,3 @@
+[build]
+# Avoids Windows hard-link failures in target/debug/incremental when the workspace is under a synced/locked Documents folder.
+incremental = false
