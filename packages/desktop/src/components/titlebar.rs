@@ -44,6 +44,7 @@ pub fn DesktopTitlebar() -> Element {
             // Left sidebar header strip (matches left_sidebar_width when open)
             if left_open {
                 div {
+                    "data-titlebar-left": "true",
                     style: "width: {left_width}px;",
                     class: if (state.resizing_left_sidebar)() {
                         "h-full shrink-0 bg-sidebar border-r border-sidebar-border px-2.5 flex items-center justify-between"

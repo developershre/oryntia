@@ -51,12 +51,58 @@ pub fn RightSidebar() -> Element {
                 },
                 onmousedown: move |e: MouseEvent| {
                     e.prevent_default();
-                    state.resizing_right_sidebar.set(true);
+                    let mut st = state;
+                    st.resizing_right_sidebar.set(true);
+                    let min_w = crate::state::MIN_LEFT_SIDEBAR_WIDTH;
+                    let max_w = crate::state::MAX_LEFT_SIDEBAR_WIDTH;
+                    let start_w = (st.right_sidebar_width)();
+                    spawn(async move {
+                        let mut eval = document::eval(&format!(
+                            r#"
+                            const minW = {min_w};
+                            const maxW = {max_w};
+                            let latestW = {start_w};
+                            let rafId = 0;
+                            const aside = document.querySelector('[data-right-sidebar="true"]');
+                            document.body.style.cursor = 'col-resize';
+                            const applyW = () => {{
+                                rafId = 0;
+                                if (aside) aside.style.width = latestW + 'px';
+                            }};
+                            const onMove = (ev) => {{
+                                latestW = Math.max(minW, Math.min(maxW, window.innerWidth - ev.clientX));
+                                if (!rafId) rafId = requestAnimationFrame(applyW);
+                            }};
+                            const finish = () => {{
+                                if (rafId) cancelAnimationFrame(rafId);
+                                applyW();
+                                window.removeEventListener('mousemove', onMove);
+                                window.removeEventListener('mouseup', finish);
+                                window.removeEventListener('blur', finish);
+                                document.body.style.cursor = '';
+                                dioxus.send(latestW);
+                            }};
+                            window.addEventListener('mousemove', onMove);
+                            window.addEventListener('mouseup', finish);
+                            window.addEventListener('blur', finish);
+                            "#
+                        ));
+                        if let Ok(final_w) = eval.recv::<f64>().await {
+                            let clamped = final_w.clamp(min_w, max_w);
+                            st.right_sidebar_width.set(clamped);
+                            st.resizing_right_sidebar.set(false);
+                            st.save_app_setting("right_sidebar_width", &format!("{clamped:.0}"));
+                            st.save_vault_workspace();
+                        } else {
+                            st.resizing_right_sidebar.set(false);
+                        }
+                    });
                 },
             }
 
             aside {
                 "data-print-hide": "true",
+                "data-right-sidebar": "true",
                 style: "width: {width}px;",
                 class: if resizing {
                     "shrink-0 border-l border-sidebar-border bg-sidebar text-sidebar-foreground flex flex-col min-h-0 select-none"

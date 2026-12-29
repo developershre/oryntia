@@ -5,7 +5,7 @@ use components::DesktopTitlebar;
 use keybindings::ShortcutAction;
 use state::{
     open_app_settings_db, EditorMode, LeftPanel, SettingsEvent, TemplatePickerMode,
-    WorkspaceState, MAX_LEFT_SIDEBAR_WIDTH, MIN_LEFT_SIDEBAR_WIDTH,
+    WorkspaceState,
 };
 use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};
 use ui::components::ui::dialog::{
@@ -479,45 +479,6 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                     ""
                 };
                 format!("{theme_cls}{gpu_cls}h-screen w-screen overflow-hidden flex flex-col bg-background text-foreground outline-none focus:outline-none focus-visible:outline-none{resize_cls}")
-            },
-            onmousemove: move |e: MouseEvent| {
-                if (state.resizing_left_sidebar)() {
-                    let x = e.client_coordinates().x;
-                    let clamped = x.clamp(MIN_LEFT_SIDEBAR_WIDTH, MAX_LEFT_SIDEBAR_WIDTH);
-                    state.left_sidebar_width.set(clamped);
-                } else if (state.resizing_right_sidebar)() {
-                    let scale = window.scale_factor();
-                    let win_w = window.inner_size().width as f64 / scale;
-                    let w = (win_w - e.client_coordinates().x)
-                        .clamp(MIN_LEFT_SIDEBAR_WIDTH, MAX_LEFT_SIDEBAR_WIDTH);
-                    state.right_sidebar_width.set(w);
-                }
-            },
-            onmouseup: move |_| {
-                if (state.resizing_left_sidebar)() {
-                    state.resizing_left_sidebar.set(false);
-                    state.save_app_setting(
-                        "left_sidebar_width",
-                        &format!("{:.0}", (state.left_sidebar_width)()),
-                    );
-                    state.save_vault_workspace();
-                }
-                if (state.resizing_right_sidebar)() {
-                    state.resizing_right_sidebar.set(false);
-                    state.save_app_setting(
-                        "right_sidebar_width",
-                        &format!("{:.0}", (state.right_sidebar_width)()),
-                    );
-                    state.save_vault_workspace();
-                }
-            },
-            onmouseleave: move |_| {
-                if (state.resizing_left_sidebar)() {
-                    state.resizing_left_sidebar.set(false);
-                }
-                if (state.resizing_right_sidebar)() {
-                    state.resizing_right_sidebar.set(false);
-                }
             },
             onkeydown: move |e: KeyboardEvent| {
                 if is_devtools_shortcut(&e) {
