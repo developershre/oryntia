@@ -39,25 +39,31 @@ Everything—notes (`.md`), infinite whiteboards (`.canvas`), and database schem
 
 ---
 
-## Standalone Executables & Build
+## Release Artifacts & Build
 
-Automated release executables are built for **Windows** and **Linux** only via [release-installers.yml](.github/workflows/release-installers.yml):
+Automated release artifacts are built for **Windows** and **Linux** via [release-installers.yml](.github/workflows/release-installers.yml):
 
-| Platform | Executable |
+| Platform | Artifact / Format |
 |---|---|
-| **Windows (x64)** | `orynthia-windows-x86_64.exe` |
-| **Linux (x64)** | `orynthia-linux-x86_64` |
+| **Windows (x64)** | Standalone Executable (`orynthia-windows-x86_64.exe`) |
+| **Linux (Debian / Ubuntu)** | `.deb` Package |
+| **Linux (Fedora / RHEL)** | `.rpm` Package |
+| **Linux (Universal)** | `.AppImage` |
 
 ### Publish a Stable Release Automatically
 
-Push a version tag containing `-Stable` (for example `v1.0.0-Stable`):
+1. Bump `[workspace.package]` `version` in `Cargo.toml` (e.g. `1.0.0`).
+2. Update `RELEASE.md` with the new release notes.
+3. Push a matching `-Stable` tag (`v<version>-Stable`, for example `v1.0.0-Stable`):
 
 ```bash
 git tag v1.0.0-Stable
 git push origin v1.0.0-Stable
 ```
 
-Or run **Build & Publish Executables (Windows & Linux)** manually from the GitHub **Actions** tab with `publish_release: true` and `tag_name: v1.0.0-Stable`.
+GitHub Actions will only build and release when:
+- The tag contains `-Stable` and matches `v<Cargo.toml version>-Stable`, and
+- That release version does not already exist on GitHub.
 
 ### Build Release Executables Locally
 
