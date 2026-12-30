@@ -17,12 +17,19 @@ echo "=== Building Orynthia v${APP_VERSION} Release Installers ==="
 
 # 1. Linux installers (.deb, .rpm, .AppImage)
 mkdir -p dist/linux
-echo "Building Linux installers (.deb, .rpm, .AppImage)..."
-dx bundle -p desktop --release \
-  --package-types deb \
-  --package-types rpm \
-  --package-types appimage \
-  --out-dir dist/linux
+for package_type in deb rpm appimage; do
+  echo "Building Linux ${package_type} package..."
+  dx bundle -p desktop --release \
+    --package-types "$package_type" \
+    --out-dir dist/linux
+done
+
+for extension in deb rpm AppImage; do
+  if ! compgen -G "dist/linux/*.${extension}" >/dev/null; then
+    echo "Error: Linux packaging did not produce a .${extension} package" >&2
+    exit 1
+  fi
+done
 
 echo "Linux installers created in dist/linux/:"
 ls -lh dist/linux/
