@@ -1293,3 +1293,13 @@ Orynthia should eventually satisfy the following requirements:
 **Final architectural principle:**
 
 Orynthia is not a database application that happens to export Markdown. It is a Markdown-first knowledge management application with an intelligent indexing and relationship engine built around it.
+
+---
+
+## Releases & Tag History
+
+Orynthia tracks releases via Git tags. Only tags containing the **`-Stable`** keyword (e.g., `v1.0.0-Stable`) trigger the automated Windows and Linux executable build and GitHub Release workflow using [RELEASE.md](RELEASE.md) for release notes.
+
+| Tag | Date | Highlights | Release Notes |
+|---|---|---|---|
+| `v1.0.0-Stable` | 2026-12-30 | Live Preview multi-line editing & context menu, SVG-only icon system, Interactive DB/ERD Studio (SQL, PostgreSQL, MongoDB with engine chooser, drag-to-connect, `1:1`/`1:N`/`M:N`, reversible/deletable links), AI Knowledge Assistant, and standalone Windows/Linux executables | [RELEASE.md](RELEASE.md) |

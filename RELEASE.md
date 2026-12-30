@@ -1,7 +1,7 @@
 # Orynthia v1.0.0 Release Notes
 
 **Release Date:** 2026-12-30  
-**Tag:** `v1.0.0`
+**Tag:** `v1.0.0-Stable`
 
 **Orynthia** is a local-first personal knowledge studio inspired by Obsidian—built from the ground up in **pure Rust** and **Dioxus 0.7** to be **faster, lighter, and more capable out of the box** than Electron-based alternatives.
 
@@ -48,16 +48,16 @@ Automated release executables are built for **Windows** and **Linux** only via [
 | **Windows (x64)** | `orynthia-windows-x86_64.exe` |
 | **Linux (x64)** | `orynthia-linux-x86_64` |
 
-### Publish a Release Automatically
+### Publish a Stable Release Automatically
 
-Push a version tag matching `v*` (for example `v1.0.0`):
+Push a version tag containing `-Stable` (for example `v1.0.0-Stable`):
 
 ```bash
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.0.0-Stable
+git push origin v1.0.0-Stable
 ```
 
-Or run **Build & Publish Executables (Windows & Linux)** manually from the GitHub **Actions** tab with `publish_release: true` and `tag_name: v1.0.0`.
+Or run **Build & Publish Executables (Windows & Linux)** manually from the GitHub **Actions** tab with `publish_release: true` and `tag_name: v1.0.0-Stable`.
 
 ### Build Release Executables Locally
 
