@@ -11,10 +11,12 @@ use ui::components::ui::badge::{Badge, BadgeVariant};
 use ui::components::ui::checkbox::Checkbox;
 use ui::components::ui::scroll_area::{ScrollArea, ScrollAreaOrientation, ScrollAreaViewport};
 use ui::components::ui::separator::Separator;
-use ui::icons::{InfoIcon, SquareCheckIcon, SquareIcon};
+use ui::icons::{HelpCircleIcon, InfoIcon, PencilIcon, SquareCheckIcon, StarIcon};
 
 use crate::components::{MediaViewer, PdfViewer};
-use crate::editor::{EditorConfig as CmEditorConfig, EditorMode as CmEditorMode, MarkdownEditor};
+use crate::editor::{
+    EditorConfig as CmEditorConfig, EditorContextMenu, EditorMode as CmEditorMode, MarkdownEditor,
+};
 use crate::state::{EditorMode, LeftPanel, WorkspaceState};
 
 /// Renders the active document in Obsidian-style Live Preview, Source, or Split mode.
@@ -67,6 +69,15 @@ pub fn DocumentView() -> Element {
     let last_undo_at = use_hook(|| {
         std::rc::Rc::new(std::cell::Cell::new(Option::<std::time::Instant>::None))
     });
+    let mut preview_ctx_pos = use_signal(|| Option::<(f64, f64)>::None);
+    let mut selected_blocks = use_signal(|| Option::<(usize, usize)>::None);
+    let mut last_cursor_block = use_signal(|| Option::<usize>::None);
+    let mut prev_note_for_sel = use_signal(|| active_note.clone());
+    if prev_note_for_sel() != active_note {
+        prev_note_for_sel.set(active_note.clone());
+        selected_blocks.set(None);
+        last_cursor_block.set(None);
+    }
 
     if active_note.is_some() && content.trim().is_empty() && editing_line().is_none() {
         editing_line.set(Some(0));
@@ -84,6 +95,9 @@ pub fn DocumentView() -> Element {
     });
     let blocks = blocks_memo();
     let block_count = blocks.len();
+    let block_ranges: Vec<(usize, usize)> =
+        blocks.iter().map(|b| (b.raw_start, b.raw_end)).collect();
+    let block_ranges_for_ctx = block_ranges.clone();
     let content_len = content.len();
 
     rsx! {
@@ -108,34 +122,6 @@ pub fn DocumentView() -> Element {
                             }
                         }
                         if doc_kind == DocumentKind::Markdown && (mode == EditorMode::Source || mode == EditorMode::Split) {
-                            div { class: "flex items-center flex-wrap gap-1 pb-2.5 mb-2 border-b border-border/60 text-[11px]",
-                                for (label, title, snippet) in [
-                                    ("B", "Bold (Ctrl+B)", "**text**"),
-                                    ("I", "Italic (Ctrl+I)", "*text*"),
-                                    ("Code", "Inline code", "`code`"),
-                                    ("H1", "Heading 1", "\n# Heading\n"),
-                                    ("Task", "Task checkbox", "\n- [ ] Task item\n"),
-                                    ("Edit", "Edit/Note checkbox (Ctrl+Shift+E)", "\n- [e] Note item\n"),
-                                    ("Link", "WikiLink", "[[Note]]"),
-                                    ("Table", "Markdown Table", "\n| Column 1 | Column 2 |\n| --- | --- |\n| Cell 1 | Cell 2 |\n"),
-                                    ("Callout", "Callout block", "\n> [!NOTE] Title\n> Callout content\n"),
-                                    ("Mermaid", "Mermaid diagram", "\n```mermaid\nflowchart TD\n    A[Start] --> B[End]\n```\n"),
-                                    ("Math", "Math block", "\n$$\na^2 + b^2 = c^2\n$$\n"),
-                                ] {
-                                    button {
-                                        r#type: "button",
-                                        title: "{title}",
-                                        class: "px-2 py-1 rounded-md bg-muted/40 hover:bg-accent text-muted-foreground hover:text-foreground font-medium transition-colors cursor-pointer",
-                                        onclick: move |_| {
-                                            let escaped = serde_json::to_string(snippet).unwrap_or_else(|_| "\"\"".to_string());
-                                            let _ = document::eval(&format!(
-                                                "const el = document.querySelector('[data-note-editor=\"true\"]'); if (el) {{ el.focus(); document.execCommand('insertText', false, {escaped}); }}"
-                                            ));
-                                        },
-                                        "{label}"
-                                    }
-                                }
-                            }
                             MarkdownEditor {
                                 content: content.clone(),
                                 doc_id: active_note.as_ref().map(|p| p.display().to_string()),
@@ -152,7 +138,7 @@ pub fn DocumentView() -> Element {
                                 config: CmEditorConfig {
                                     font_size: font_size as u16,
                                     line_wrapping: false,
-                                    show_line_numbers: true,
+                                    show_line_numbers: false,
                                     ..Default::default()
                                 },
                                 on_change: {
@@ -176,6 +162,12 @@ pub fn DocumentView() -> Element {
                             "data-note-editor": "true",
                             value: "{content}",
                             placeholder: "Start writing...",
+                            oncontextmenu: move |e: MouseEvent| {
+                                e.prevent_default();
+                                e.stop_propagation();
+                                let coords = e.client_coordinates();
+                                preview_ctx_pos.set(Some((coords.x, coords.y)));
+                            },
                             style: "font-size: {font_size}px;",
                             class: if (state.word_wrap)() {
                                 "flex-1 w-full min-h-[65vh] resize-none bg-transparent text-foreground font-mono leading-relaxed focus:outline-none placeholder:text-muted-foreground/35 whitespace-pre-wrap"
@@ -253,8 +245,267 @@ pub fn DocumentView() -> Element {
                     ScrollAreaViewport { class: "gpu-layer h-full w-full overflow-y-auto overflow-x-hidden focus:outline-none focus-visible:outline-none focus-visible:ring-0",
                         div {
                             "data-print-note": "true",
+                            tabindex: 0,
                             style: "{width_style} font-size: {font_size}px;",
-                            class: "px-12 py-10 mx-auto min-h-full w-full min-w-0 flex flex-col break-words [overflow-wrap:anywhere]",
+                            class: "px-12 py-10 mx-auto min-h-full w-full min-w-0 flex flex-col break-words [overflow-wrap:anywhere] select-text outline-none",
+                            onkeydown: move |e: KeyboardEvent| {
+                                if !editable || (state.editing_block_id)().is_some() {
+                                    return;
+                                }
+                                let shift = e.modifiers().shift();
+                                let ctrl = e.modifiers().ctrl() || e.modifiers().meta();
+                                match e.key() {
+                                    Key::ArrowDown | Key::ArrowUp if shift && block_count > 0 => {
+                                        e.prevent_default();
+                                        let is_down = e.key() == Key::ArrowDown;
+                                        let (anchor, focus) = selected_blocks().unwrap_or_else(|| {
+                                            let c = last_cursor_block()
+                                                .unwrap_or(0)
+                                                .min(block_count.saturating_sub(1));
+                                            (c, c)
+                                        });
+                                        let new_focus = if is_down {
+                                            (focus + 1).min(block_count - 1)
+                                        } else {
+                                            focus.saturating_sub(1)
+                                        };
+                                        selected_blocks.set(Some((anchor, new_focus)));
+                                    }
+                                    Key::ArrowDown | Key::ArrowUp if !shift && block_count > 0 => {
+                                        e.prevent_default();
+                                        let is_down = e.key() == Key::ArrowDown;
+                                        let cur = selected_blocks()
+                                            .map(|(_, f)| f)
+                                            .or_else(|| last_cursor_block())
+                                            .unwrap_or(0)
+                                            .min(block_count - 1);
+                                        let next = if is_down {
+                                            (cur + 1).min(block_count - 1)
+                                        } else {
+                                            cur.saturating_sub(1)
+                                        };
+                                        selected_blocks.set(None);
+                                        last_cursor_block.set(Some(next));
+                                    }
+                                    Key::Home | Key::End if shift && block_count > 0 => {
+                                        e.prevent_default();
+                                        let anchor = selected_blocks()
+                                            .map(|(a, _)| a)
+                                            .or_else(|| last_cursor_block())
+                                            .unwrap_or(0)
+                                            .min(block_count - 1);
+                                        let focus = if e.key() == Key::Home {
+                                            0
+                                        } else {
+                                            block_count - 1
+                                        };
+                                        selected_blocks.set(Some((anchor, focus)));
+                                    }
+                                    Key::Escape => {
+                                        selected_blocks.set(None);
+                                    }
+                                    Key::Enter if !shift && !ctrl && block_count > 0 => {
+                                        let target_idx = selected_blocks()
+                                            .map(|(a, f)| a.min(f))
+                                            .or_else(|| last_cursor_block())
+                                            .unwrap_or(0)
+                                            .min(block_count - 1);
+                                        if let Some(&(s, end_pos)) = block_ranges.get(target_idx) {
+                                            e.prevent_default();
+                                            selected_blocks.set(None);
+                                            let cur = (state.active_note_content)();
+                                            let raw = cur
+                                                .get(clamp_char_boundary(&cur, s)..clamp_char_boundary(&cur, end_pos))
+                                                .unwrap_or("")
+                                                .to_string();
+                                            state.start_editing_block(target_idx, s, end_pos, raw);
+                                        }
+                                    }
+                                    Key::Tab if selected_blocks().is_some() => {
+                                        if let Some((a, f)) = selected_blocks() {
+                                            e.prevent_default();
+                                            let lo = a.min(f);
+                                            let hi = a.max(f);
+                                            if let (Some(&(s, _)), Some(&(_, end_pos))) =
+                                                (block_ranges.get(lo), block_ranges.get(hi))
+                                            {
+                                                state.push_note_undo();
+                                                let cur = (state.active_note_content)();
+                                                let updated = indent_content_range(&cur, s, end_pos, shift);
+                                                state.active_note_content.set(updated);
+                                                state.is_dirty.set(true);
+                                            }
+                                        }
+                                    }
+                                    Key::Character(ref ch) if ctrl && ch.eq_ignore_ascii_case("a") && block_count > 0 => {
+                                        e.prevent_default();
+                                        selected_blocks.set(Some((0, block_count - 1)));
+                                    }
+                                    Key::Character(ref ch) if ctrl && ch.eq_ignore_ascii_case("c") => {
+                                        if let Some((a, f)) = selected_blocks() {
+                                            e.prevent_default();
+                                            let lo = a.min(f);
+                                            let hi = a.max(f);
+                                            if let (Some(&(s, _)), Some(&(_, end_pos))) =
+                                                (block_ranges.get(lo), block_ranges.get(hi))
+                                            {
+                                                let cur = (state.active_note_content)();
+                                                let slice = cur
+                                                    .get(clamp_char_boundary(&cur, s)..clamp_char_boundary(&cur, end_pos))
+                                                    .unwrap_or("");
+                                                if let Ok(json) = serde_json::to_string(slice) {
+                                                    let _ = document::eval(&format!(
+                                                        "navigator.clipboard?.writeText({json});"
+                                                    ));
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Key::Character(ref ch) if ctrl && ch.eq_ignore_ascii_case("x") => {
+                                        if let Some((a, f)) = selected_blocks() {
+                                            e.prevent_default();
+                                            let lo = a.min(f);
+                                            let hi = a.max(f);
+                                            if let (Some(&(s, _)), Some(&(_, end_pos))) =
+                                                (block_ranges.get(lo), block_ranges.get(hi))
+                                            {
+                                                let cur = (state.active_note_content)();
+                                                let slice = cur
+                                                    .get(clamp_char_boundary(&cur, s)..clamp_char_boundary(&cur, end_pos))
+                                                    .unwrap_or("")
+                                                    .to_string();
+                                                if let Ok(json) = serde_json::to_string(&slice) {
+                                                    let _ = document::eval(&format!(
+                                                        "navigator.clipboard?.writeText({json});"
+                                                    ));
+                                                }
+                                                state.push_note_undo();
+                                                let updated = delete_content_range(&cur, s, end_pos);
+                                                state.active_note_content.set(updated);
+                                                state.is_dirty.set(true);
+                                            }
+                                            selected_blocks.set(None);
+                                            last_cursor_block.set(Some(lo.min(block_count.saturating_sub(2))));
+                                        }
+                                    }
+                                    Key::Character(ref ch) if ctrl && ch.eq_ignore_ascii_case("z") => {
+                                        e.prevent_default();
+                                        if shift {
+                                            state.redo_note();
+                                        } else {
+                                            state.undo_note();
+                                        }
+                                        selected_blocks.set(None);
+                                    }
+                                    Key::Character(ref ch) if ctrl && ch.eq_ignore_ascii_case("y") => {
+                                        e.prevent_default();
+                                        state.redo_note();
+                                        selected_blocks.set(None);
+                                    }
+                                    Key::Character(ref ch)
+                                        if ctrl
+                                            && (ch.eq_ignore_ascii_case("b")
+                                                || ch.eq_ignore_ascii_case("i")
+                                                || ch.eq_ignore_ascii_case("k")) =>
+                                    {
+                                        if let Some((a, f)) = selected_blocks() {
+                                            e.prevent_default();
+                                            let (prefix, suffix) = if ch.eq_ignore_ascii_case("b") {
+                                                ("**", "**")
+                                            } else if ch.eq_ignore_ascii_case("i") {
+                                                ("*", "*")
+                                            } else {
+                                                ("`", "`")
+                                            };
+                                            let lo = a.min(f);
+                                            let hi = a.max(f);
+                                            if let (Some(&(s, _)), Some(&(_, end_pos))) =
+                                                (block_ranges.get(lo), block_ranges.get(hi))
+                                            {
+                                                state.push_note_undo();
+                                                let cur = (state.active_note_content)();
+                                                let updated =
+                                                    wrap_content_range(&cur, s, end_pos, prefix, suffix);
+                                                state.active_note_content.set(updated);
+                                                state.is_dirty.set(true);
+                                            }
+                                        }
+                                    }
+                                    Key::Backspace | Key::Delete => {
+                                        if let Some((a, f)) = selected_blocks() {
+                                            e.prevent_default();
+                                            let lo = a.min(f);
+                                            let hi = a.max(f);
+                                            if let (Some(&(del_start, _)), Some(&(_, del_end))) =
+                                                (block_ranges.get(lo), block_ranges.get(hi))
+                                            {
+                                                state.push_note_undo();
+                                                let cur = (state.active_note_content)();
+                                                let updated = delete_content_range(&cur, del_start, del_end);
+                                                state.active_note_content.set(updated);
+                                                state.is_dirty.set(true);
+                                            }
+                                            selected_blocks.set(None);
+                                            last_cursor_block.set(Some(lo.min(block_count.saturating_sub(2))));
+                                        } else {
+                                            let mut st = state;
+                                            spawn(async move {
+                                                let mut eval = document::eval(
+                                                    r#"
+                                                    const s = window.getSelection && window.getSelection();
+                                                    if (!s || s.isCollapsed || !s.toString().length) {
+                                                        dioxus.send(null);
+                                                    } else {
+                                                        const findBlock = (node) => {
+                                                            let el = node && node.nodeType === 1 ? node : node?.parentElement;
+                                                            while (el && !el.hasAttribute('data-raw-start')) {
+                                                                el = el.parentElement;
+                                                            }
+                                                            return el;
+                                                        };
+                                                        const a = findBlock(s.anchorNode);
+                                                        const b = findBlock(s.focusNode);
+                                                        if (a && b) {
+                                                            const aStart = Number(a.getAttribute('data-raw-start'));
+                                                            const aEnd = Number(a.getAttribute('data-raw-end'));
+                                                            const bStart = Number(b.getAttribute('data-raw-start'));
+                                                            const bEnd = Number(b.getAttribute('data-raw-end'));
+                                                            const lo = Math.min(aStart, bStart);
+                                                            const hi = Math.max(aEnd, bEnd);
+                                                            s.removeAllRanges();
+                                                            dioxus.send([lo, hi]);
+                                                        } else {
+                                                            dioxus.send(null);
+                                                        }
+                                                    }
+                                                    "#,
+                                                );
+                                                if let Ok(Some((del_start, del_end))) =
+                                                    eval.recv::<Option<(usize, usize)>>().await
+                                                {
+                                                    if del_start < del_end {
+                                                        st.push_note_undo();
+                                                        let cur = (st.active_note_content)();
+                                                        let updated =
+                                                            delete_content_range(&cur, del_start, del_end);
+                                                        st.active_note_content.set(updated);
+                                                        st.is_dirty.set(true);
+                                                    }
+                                                }
+                                            });
+                                        }
+                                    }
+                                    _ => {}
+                                }
+                            },
+                            oncontextmenu: move |e: MouseEvent| {
+                                if editable && (mode == EditorMode::Hybrid || mode == EditorMode::Split) {
+                                    e.prevent_default();
+                                    e.stop_propagation();
+                                    let coords = e.client_coordinates();
+                                    preview_ctx_pos.set(Some((coords.x, coords.y)));
+                                }
+                            },
                             if !editable {
                                 Alert { class: "mb-4 flex items-center justify-between bg-muted/40 px-3.5 py-2.5 text-xs text-muted-foreground",
                                     AlertDescription { class: "text-xs",
@@ -284,7 +535,14 @@ pub fn DocumentView() -> Element {
                             } else {
                                 div { class: "space-y-2.5",
                                     for block in blocks {
-                                        BlockItem { block, editable, font_size }
+                                        BlockItem {
+                                            block,
+                                            editable,
+                                            font_size,
+                                            block_count,
+                                            selected_blocks,
+                                            last_cursor_block,
+                                        }
                                     }
                                 }
                                 if editable {
@@ -309,6 +567,62 @@ pub fn DocumentView() -> Element {
                     }
                 }
             }
+
+            if let Some((mx, my)) = preview_ctx_pos() {
+                EditorContextMenu {
+                    x: mx,
+                    y: my,
+                    on_close: move |_| preview_ctx_pos.set(None),
+                    on_wrap: move |(prefix, suffix): (String, String)| {
+                        if (state.editing_block_id)().is_some() {
+                            let p = serde_json::to_string(&prefix).unwrap_or_default();
+                            let s = serde_json::to_string(&suffix).unwrap_or_default();
+                            let _ = document::eval(&format!(
+                                "const el = document.activeElement; if (el && el.tagName === 'TEXTAREA') {{ const start = el.selectionStart ?? 0; const end = el.selectionEnd ?? 0; const sel = el.value.slice(start, end); el.setRangeText({p} + sel + {s}, start, end, 'select'); el.dispatchEvent(new Event('input', {{ bubbles: true }})); }}"
+                            ));
+                        } else if let Some((a, f)) = selected_blocks() {
+                            let lo = a.min(f);
+                            let hi = a.max(f);
+                            if let (Some(&(s, _)), Some(&(_, end_pos))) =
+                                (block_ranges_for_ctx.get(lo), block_ranges_for_ctx.get(hi))
+                            {
+                                state.push_note_undo();
+                                let cur = (state.active_note_content)();
+                                let updated =
+                                    wrap_content_range(&cur, s, end_pos, &prefix, &suffix);
+                                state.active_note_content.set(updated);
+                                state.is_dirty.set(true);
+                            }
+                        } else {
+                            state.push_note_undo();
+                            let mut cur = (state.active_note_content)();
+                            if !cur.is_empty() && !cur.ends_with('\n') {
+                                cur.push('\n');
+                            }
+                            cur.push_str(&prefix);
+                            cur.push_str(&suffix);
+                            state.active_note_content.set(cur);
+                            state.is_dirty.set(true);
+                        }
+                    },
+                    on_insert: move |snippet: String| {
+                        if (state.editing_block_id)().is_some() {
+                            let mut draft = (state.editing_block_draft)();
+                            draft.push_str(&snippet);
+                            state.editing_block_draft.set(draft);
+                        } else {
+                            state.push_note_undo();
+                            let mut cur = (state.active_note_content)();
+                            if !cur.is_empty() && !cur.ends_with('\n') {
+                                cur.push('\n');
+                            }
+                            cur.push_str(snippet.trim_start_matches('\n'));
+                            state.active_note_content.set(cur);
+                            state.is_dirty.set(true);
+                        }
+                    },
+                }
+            }
         }
     }
 }
@@ -318,6 +632,8 @@ fn InlineBlockTextarea(
     font_size: u32,
     #[props(default)] match_parent_font_size: bool,
     #[props(default)] placeholder: String,
+    #[props(default)] block_count: usize,
+    #[props(default)] selected_blocks: Option<Signal<Option<(usize, usize)>>>,
 ) -> Element {
     let mut state = use_context::<WorkspaceState>();
     let draft = (state.editing_block_draft)();
@@ -366,6 +682,43 @@ fn InlineBlockTextarea(
                 if e.key() == Key::Escape {
                     e.stop_propagation();
                     state.cancel_block_edit();
+                } else if e.modifiers().shift()
+                    && matches!(e.key(), Key::ArrowUp | Key::ArrowDown)
+                    && selected_blocks.is_some()
+                    && block_count > 0
+                {
+                    let is_down = e.key() == Key::ArrowDown;
+                    let mut st = state;
+                    let mut sel_sig = selected_blocks.unwrap();
+                    let cur_block = (state.editing_block_id)();
+                    spawn(async move {
+                        let mut eval = document::eval(&format!(
+                            r#"
+                            const el = document.querySelector('[data-inline-block-editor="true"]');
+                            if (!el) {{ dioxus.send(false); }}
+                            else {{
+                                const pos = el.selectionStart ?? 0;
+                                const val = el.value || '';
+                                const atBoundary = {is_down} ? !val.slice(pos).includes('\n') : !val.slice(0, pos).includes('\n');
+                                dioxus.send(atBoundary);
+                            }}
+                            "#
+                        ));
+                        if eval.recv::<bool>().await.unwrap_or(false) {
+                            if let Some(cur) = cur_block {
+                                st.commit_block_edit();
+                                let next = if is_down {
+                                    (cur + 1).min(block_count.saturating_sub(1))
+                                } else {
+                                    cur.saturating_sub(1)
+                                };
+                                sel_sig.set(Some((cur, next)));
+                                let _ = document::eval(
+                                    "document.querySelector('[data-print-note=\"true\"]')?.focus();",
+                                );
+                            }
+                        }
+                    });
                 } else if (state.keybindings)()
                     .matches(crate::keybindings::ShortcutAction::CommitBlockEdit, &e)
                 {
@@ -405,16 +758,32 @@ fn TrailingBlockTrigger(
 }
 
 #[component]
-fn BlockItem(block: DocumentBlock, editable: bool, font_size: u32) -> Element {
-    let mut state = use_context::<WorkspaceState>();
+fn BlockItem(
+    block: DocumentBlock,
+    editable: bool,
+    font_size: u32,
+    block_count: usize,
+    mut selected_blocks: Signal<Option<(usize, usize)>>,
+    mut last_cursor_block: Signal<Option<usize>>,
+) -> Element {
+    let state = use_context::<WorkspaceState>();
     let is_editing = (state.editing_block_id)() == Some(block.id);
     let is_editing_whole_block = is_editing
         && is_whole_block_edit(block.raw_start, &block.raw, (state.editing_block_range)());
+    let is_selected = selected_blocks().is_some_and(|(a, f)| {
+        let lo = a.min(f);
+        let hi = a.max(f);
+        block.id >= lo && block.id <= hi
+    });
 
     if is_editing_whole_block {
         return rsx! {
             div { class: "py-0.5",
-                InlineBlockTextarea { font_size }
+                InlineBlockTextarea {
+                    font_size,
+                    block_count,
+                    selected_blocks: Some(selected_blocks),
+                }
             }
         };
     }
@@ -426,19 +795,123 @@ fn BlockItem(block: DocumentBlock, editable: bool, font_size: u32) -> Element {
 
     rsx! {
         div {
-            class: if editable {
-                "doc-block group relative py-0.5 cursor-text"
-            } else {
-                "doc-block py-0.5"
+            "data-line-idx": "{block_id}",
+            "data-raw-start": "{start}",
+            "data-raw-end": "{end}",
+            class: match (editable, is_selected) {
+                (true, true) => "doc-block group relative py-0.5 cursor-text bg-primary/15 ring-1 ring-primary/40 rounded-sm px-1 -mx-1",
+                (true, false) => "doc-block group relative py-0.5 cursor-text",
+                (false, true) => "doc-block py-0.5 bg-primary/15 ring-1 ring-primary/40 rounded-sm px-1 -mx-1",
+                (false, false) => "doc-block py-0.5",
             },
-            onclick: move |_| {
+            onclick: move |e: MouseEvent| {
                 if editable {
-                    state.start_editing_block(block_id, start, end, raw_for_click.clone());
+                    if e.modifiers().shift() {
+                        e.stop_propagation();
+                        let anchor = last_cursor_block()
+                            .or_else(|| selected_blocks().map(|(a, _)| a))
+                            .unwrap_or(block_id);
+                        selected_blocks.set(Some((anchor, block_id)));
+                        last_cursor_block.set(Some(block_id));
+                        let _ = document::eval(
+                            "document.querySelector('[data-print-note=\"true\"]')?.focus();",
+                        );
+                        return;
+                    }
+                    selected_blocks.set(None);
+                    last_cursor_block.set(Some(block_id));
+                    let mut st = state;
+                    let raw_c = raw_for_click.clone();
+                    spawn(async move {
+                        let mut eval = document::eval(
+                            "const s = window.getSelection && window.getSelection(); dioxus.send(Boolean(s && !s.isCollapsed && s.toString().length > 0));",
+                        );
+                        let has_selection = eval.recv::<bool>().await.unwrap_or(false);
+                        if !has_selection {
+                            st.start_editing_block(block_id, start, end, raw_c);
+                        }
+                    });
                 }
             },
             {render_block_preview(&block, state, editable, font_size)}
         }
     }
+}
+
+fn clamp_char_boundary(s: &str, idx: usize) -> usize {
+    let mut i = idx.min(s.len());
+    while i > 0 && !s.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
+}
+
+fn delete_content_range(content: &str, start: usize, end: usize) -> String {
+    let mut s = clamp_char_boundary(content, start);
+    let mut e = clamp_char_boundary(content, end).max(s);
+    if s == 0 || content[..s].ends_with('\n') {
+        if content[e..].starts_with("\r\n") {
+            e += 2;
+        } else if content[e..].starts_with('\n') {
+            e += 1;
+        } else if s > 0 && e == content.len() {
+            if content[..s].ends_with("\r\n") {
+                s -= 2;
+            } else if content[..s].ends_with('\n') {
+                s -= 1;
+            }
+        }
+    }
+    let mut out = String::with_capacity(content.len().saturating_sub(e - s));
+    out.push_str(&content[..s]);
+    out.push_str(&content[e..]);
+    out
+}
+
+fn wrap_content_range(
+    content: &str,
+    start: usize,
+    end: usize,
+    prefix: &str,
+    suffix: &str,
+) -> String {
+    let s = clamp_char_boundary(content, start);
+    let e = clamp_char_boundary(content, end).max(s);
+    let selected = content[s..e].trim_end_matches(['\r', '\n']);
+    let trailing = &content[s + selected.len()..e];
+    let mut out = String::with_capacity(content.len() + prefix.len() + suffix.len());
+    out.push_str(&content[..s]);
+    out.push_str(prefix);
+    out.push_str(selected);
+    out.push_str(suffix);
+    out.push_str(trailing);
+    out.push_str(&content[e..]);
+    out
+}
+
+fn indent_content_range(content: &str, start: usize, end: usize, outdent: bool) -> String {
+    let s = clamp_char_boundary(content, start);
+    let e = clamp_char_boundary(content, end).max(s);
+    let mut out = String::with_capacity(content.len() + 16);
+    out.push_str(&content[..s]);
+    for line in content[s..e].split_inclusive('\n') {
+        if outdent {
+            if let Some(rest) = line.strip_prefix("  ") {
+                out.push_str(rest);
+            } else if let Some(rest) = line.strip_prefix('\t') {
+                out.push_str(rest);
+            } else if let Some(rest) = line.strip_prefix(' ') {
+                out.push_str(rest);
+            } else {
+                out.push_str(line);
+            }
+        } else {
+            out.push_str("  ");
+            out.push_str(line);
+        }
+    }
+    out.push_str(&content[e..]);
+    out
 }
 
 fn is_whole_block_edit(
@@ -486,7 +959,34 @@ fn markdown_list_item_line_ranges(raw: &str, raw_start: usize) -> Vec<(usize, us
 
 #[cfg(test)]
 mod inline_block_tests {
-    use super::{is_whole_block_edit, markdown_list_item_line_ranges};
+    use super::{
+        delete_content_range, indent_content_range, is_whole_block_edit,
+        markdown_list_item_line_ranges, wrap_content_range,
+    };
+
+    #[test]
+    fn wraps_and_indents_multi_line_block_ranges() {
+        assert_eq!(
+            wrap_content_range("Hello\nWorld\n", 6, 12, "**", "**"),
+            "Hello\n**World**\n"
+        );
+        assert_eq!(
+            indent_content_range("One\nTwo\n", 0, 8, false),
+            "  One\n  Two\n"
+        );
+        assert_eq!(
+            indent_content_range("  One\n  Two\n", 0, 12, true),
+            "One\nTwo\n"
+        );
+    }
+
+    #[test]
+    fn deletes_multi_line_block_range_cleanly() {
+        let doc = "First\nSecond\nThird\nFourth";
+        assert_eq!(delete_content_range(doc, 6, 18), "First\nFourth");
+        assert_eq!(delete_content_range(doc, 0, 12), "Third\nFourth");
+        assert_eq!(delete_content_range(doc, 19, 25), "First\nSecond\nThird");
+    }
 
     #[test]
     fn recognizes_heading_edit_ranges_without_trailing_line_ending() {
@@ -519,6 +1019,355 @@ mod inline_block_tests {
                 "12) paren"
             ]
         );
+    }
+}
+
+fn split_md_table_row(line: &str) -> Vec<String> {
+    let trimmed = line.trim();
+    let inner = trimmed.strip_prefix('|').unwrap_or(trimmed);
+    let inner = inner.strip_suffix('|').unwrap_or(inner);
+    inner.split('|').map(|c| c.trim().to_string()).collect()
+}
+
+fn parse_raw_md_table(raw: &str, col_fallback: usize) -> (Vec<String>, Vec<Vec<String>>) {
+    let lines: Vec<&str> = raw
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    if lines.len() < 2 {
+        let cols = col_fallback.max(2);
+        return (
+            (1..=cols).map(|i| format!("Col {i}")).collect(),
+            vec![vec![String::new(); cols]],
+        );
+    }
+    let headers = split_md_table_row(lines[0]);
+    let cols = headers.len().max(1);
+    let mut rows = Vec::new();
+    for line in lines.iter().skip(2) {
+        let mut r = split_md_table_row(line);
+        r.resize(cols, String::new());
+        rows.push(r);
+    }
+    (headers, rows)
+}
+
+fn serialize_md_table(headers: &[String], rows: &[Vec<String>]) -> String {
+    let cols = headers.len().max(1);
+    let mut out = String::new();
+    let fmt_row = |cells: &[String]| -> String {
+        let mut s = String::from("|");
+        for i in 0..cols {
+            let val = cells.get(i).map(|v| v.trim()).unwrap_or("");
+            s.push(' ');
+            s.push_str(val);
+            s.push_str(" |");
+        }
+        s.push('\n');
+        s
+    };
+    out.push_str(&fmt_row(headers));
+    out.push('|');
+    for _ in 0..cols {
+        out.push_str(" --- |");
+    }
+    out.push('\n');
+    for row in rows {
+        out.push_str(&fmt_row(row));
+    }
+    out.trim_end_matches('\n').to_string()
+}
+
+#[component]
+fn InteractiveTableBlock(
+    raw: String,
+    raw_start: usize,
+    raw_end: usize,
+    headers: Vec<Vec<InlineSpan>>,
+    rows: Vec<Vec<Vec<InlineSpan>>>,
+    editable: bool,
+) -> Element {
+    let mut state = use_context::<WorkspaceState>();
+    let mut editing_cell = use_signal(|| Option::<(bool, usize, usize)>::None);
+    let mut cell_draft = use_signal(String::new);
+    let mut table_variant = use_signal(|| 0u8); // 0 = Default, 1 = Striped, 2 = Grid, 3 = Minimal
+
+    let trimmed_raw = raw.trim_end_matches(&['\r', '\n'][..]);
+    let trimmed_end = (raw_start + trimmed_raw.len()).min(raw_end);
+    let (raw_headers, raw_rows) = parse_raw_md_table(trimmed_raw, headers.len());
+
+    let mut commit_table = move |new_headers: Vec<String>, new_rows: Vec<Vec<String>>| {
+        let md = serialize_md_table(&new_headers, &new_rows);
+        let cur = (state.active_note_content)();
+        let updated = orynthia_core::replace_block_raw(&cur, raw_start, trimmed_end, &md);
+        if updated != cur {
+            state.push_note_undo();
+            state.active_note_content.set(updated);
+            state.is_dirty.set(true);
+        }
+    };
+
+    let variant = table_variant();
+    let wrapper_cls = match variant {
+        3 => "overflow-x-auto border-y border-border/70",
+        _ => "overflow-x-auto rounded-lg border border-border",
+    };
+    let thead_cls = match variant {
+        2 => "bg-muted/70 border-b border-border",
+        3 => "border-b border-border/70",
+        _ => "bg-muted/60 border-b border-border",
+    };
+    let cell_border_cls = if variant == 2 { " border-x border-border/40" } else { "" };
+
+    rsx! {
+        div {
+            class: "group/tbl space-y-1",
+            div { class: "{wrapper_cls}",
+                table { class: "w-full text-left text-xs border-collapse",
+                    thead { class: "{thead_cls}",
+                        tr {
+                            for (ci, cell) in headers.iter().enumerate() {
+                                {
+                                    let is_ed = editable && editing_cell() == Some((true, 0, ci));
+                                    let raw_val = raw_headers.get(ci).cloned().unwrap_or_default();
+                                    let hdrs_for_commit = raw_headers.clone();
+                                    let rows_for_commit = raw_rows.clone();
+                                    let hdrs_for_key = raw_headers.clone();
+                                    let rows_for_key = raw_rows.clone();
+                                    rsx! {
+                                        th {
+                                            key: "th-{ci}",
+                                            class: if editable {
+                                                format!("px-3 py-2 font-semibold text-foreground cursor-text hover:bg-muted/80{cell_border_cls}")
+                                            } else {
+                                                format!("px-3 py-2 font-semibold text-foreground{cell_border_cls}")
+                                            },
+                                            onclick: move |e| {
+                                                if editable {
+                                                    e.stop_propagation();
+                                                    cell_draft.set(raw_val.clone());
+                                                    editing_cell.set(Some((true, 0, ci)));
+                                                }
+                                            },
+                                            if is_ed {
+                                                input {
+                                                    r#type: "text",
+                                                    value: "{cell_draft}",
+                                                    autofocus: true,
+                                                    onmounted: move |evt| async move {
+                                                        let _ = evt.set_focus(true).await;
+                                                    },
+                                                    class: "w-full bg-transparent outline-none font-semibold text-foreground p-0 m-0",
+                                                    oninput: move |e| cell_draft.set(e.value()),
+                                                    onblur: move |_| {
+                                                        let mut h = hdrs_for_commit.clone();
+                                                        if let Some(slot) = h.get_mut(ci) {
+                                                            *slot = cell_draft();
+                                                        }
+                                                        editing_cell.set(None);
+                                                        commit_table(h, rows_for_commit.clone());
+                                                    },
+                                                    onkeydown: move |e: KeyboardEvent| {
+                                                        if e.key() == Key::Enter || e.key() == Key::Escape {
+                                                            e.prevent_default();
+                                                            e.stop_propagation();
+                                                            if e.key() == Key::Enter {
+                                                                let mut h = hdrs_for_key.clone();
+                                                                if let Some(slot) = h.get_mut(ci) {
+                                                                    *slot = cell_draft();
+                                                                }
+                                                                commit_table(h, rows_for_key.clone());
+                                                            }
+                                                            editing_cell.set(None);
+                                                        }
+                                                    },
+                                                }
+                                            } else {
+                                                {render_inline_spans(cell, state)}
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    tbody { class: "divide-y divide-border/60",
+                        for (ri, row) in rows.iter().enumerate() {
+                            tr {
+                                key: "tr-{ri}",
+                                class: if variant == 1 && ri % 2 == 1 {
+                                    "bg-muted/30 hover:bg-muted/45"
+                                } else {
+                                    "hover:bg-muted/25"
+                                },
+                                for (ci, cell) in row.iter().enumerate() {
+                                    {
+                                        let is_ed = editable && editing_cell() == Some((false, ri, ci));
+                                        let raw_val = raw_rows
+                                            .get(ri)
+                                            .and_then(|r| r.get(ci))
+                                            .cloned()
+                                            .unwrap_or_default();
+                                        let hdrs_for_commit = raw_headers.clone();
+                                        let rows_for_commit = raw_rows.clone();
+                                        let hdrs_for_key = raw_headers.clone();
+                                        let rows_for_key = raw_rows.clone();
+                                        rsx! {
+                                            td {
+                                                key: "td-{ri}-{ci}",
+                                                class: if editable {
+                                                    format!("px-3 py-2 text-foreground/90 cursor-text hover:bg-muted/40{cell_border_cls}")
+                                                } else {
+                                                    format!("px-3 py-2 text-foreground/90{cell_border_cls}")
+                                                },
+                                                onclick: move |e| {
+                                                    if editable {
+                                                        e.stop_propagation();
+                                                        cell_draft.set(raw_val.clone());
+                                                        editing_cell.set(Some((false, ri, ci)));
+                                                    }
+                                                },
+                                                if is_ed {
+                                                    input {
+                                                        r#type: "text",
+                                                        value: "{cell_draft}",
+                                                        autofocus: true,
+                                                        onmounted: move |evt| async move {
+                                                            let _ = evt.set_focus(true).await;
+                                                        },
+                                                        class: "w-full bg-transparent outline-none text-foreground p-0 m-0",
+                                                        oninput: move |e| cell_draft.set(e.value()),
+                                                        onblur: move |_| {
+                                                            let mut r = rows_for_commit.clone();
+                                                            if let Some(row_vec) = r.get_mut(ri) {
+                                                                if let Some(slot) = row_vec.get_mut(ci) {
+                                                                    *slot = cell_draft();
+                                                                }
+                                                            }
+                                                            editing_cell.set(None);
+                                                            commit_table(hdrs_for_commit.clone(), r);
+                                                        },
+                                                        onkeydown: move |e: KeyboardEvent| {
+                                                            if e.key() == Key::Enter || e.key() == Key::Escape {
+                                                                e.prevent_default();
+                                                                e.stop_propagation();
+                                                                if e.key() == Key::Enter {
+                                                                    let mut r = rows_for_key.clone();
+                                                                    if let Some(row_vec) = r.get_mut(ri) {
+                                                                        if let Some(slot) = row_vec.get_mut(ci) {
+                                                                            *slot = cell_draft();
+                                                                        }
+                                                                    }
+                                                                    commit_table(hdrs_for_key.clone(), r);
+                                                                }
+                                                                editing_cell.set(None);
+                                                            }
+                                                        },
+                                                    }
+                                                } else {
+                                                    {render_inline_spans(cell, state)}
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if editable {
+                div {
+                    class: "flex items-center gap-1.5 opacity-0 group-hover/tbl:opacity-100 transition-opacity text-[11px] text-muted-foreground",
+                    onclick: move |e| e.stop_propagation(),
+                    {
+                        let h = raw_headers.clone();
+                        let mut r = raw_rows.clone();
+                        rsx! {
+                            button {
+                                r#type: "button",
+                                class: "px-2 py-0.5 rounded hover:bg-accent hover:text-foreground cursor-pointer",
+                                onclick: move |_| {
+                                    r.push(vec![String::new(); h.len().max(1)]);
+                                    commit_table(h.clone(), r.clone());
+                                },
+                                "+ Row"
+                            }
+                        }
+                    }
+                    {
+                        let mut h = raw_headers.clone();
+                        let mut r = raw_rows.clone();
+                        rsx! {
+                            button {
+                                r#type: "button",
+                                class: "px-2 py-0.5 rounded hover:bg-accent hover:text-foreground cursor-pointer",
+                                onclick: move |_| {
+                                    let idx = h.len() + 1;
+                                    h.push(format!("Col {idx}"));
+                                    for row in &mut r {
+                                        row.push(String::new());
+                                    }
+                                    commit_table(h.clone(), r.clone());
+                                },
+                                "+ Col"
+                            }
+                        }
+                    }
+                    if raw_rows.len() > 1 {
+                        {
+                            let h = raw_headers.clone();
+                            let mut r = raw_rows.clone();
+                            rsx! {
+                                button {
+                                    r#type: "button",
+                                    class: "px-2 py-0.5 rounded hover:bg-accent hover:text-foreground cursor-pointer",
+                                    onclick: move |_| {
+                                        r.pop();
+                                        commit_table(h.clone(), r.clone());
+                                    },
+                                    "- Row"
+                                }
+                            }
+                        }
+                    }
+                    if raw_headers.len() > 1 {
+                        {
+                            let mut h = raw_headers.clone();
+                            let mut r = raw_rows.clone();
+                            rsx! {
+                                button {
+                                    r#type: "button",
+                                    class: "px-2 py-0.5 rounded hover:bg-accent hover:text-foreground cursor-pointer",
+                                    onclick: move |_| {
+                                        h.pop();
+                                        for row in &mut r {
+                                            row.pop();
+                                        }
+                                        commit_table(h.clone(), r.clone());
+                                    },
+                                    "- Col"
+                                }
+                            }
+                        }
+                    }
+                    span { class: "mx-1 text-border", "|" }
+                    for (vi, vlabel) in [(0u8, "Default"), (1, "Striped"), (2, "Grid"), (3, "Minimal")] {
+                        button {
+                            r#type: "button",
+                            class: if variant == vi {
+                                "px-1.5 py-0.5 rounded bg-accent text-foreground font-medium cursor-pointer"
+                            } else {
+                                "px-1.5 py-0.5 rounded hover:bg-accent hover:text-foreground cursor-pointer"
+                            },
+                            onclick: move |_| table_variant.set(vi),
+                            "{vlabel}"
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -600,13 +1449,22 @@ fn render_block_preview(
                                 rsx! {
                                     li {
                                         class: if is_editing_item { "list-none" } else { "" },
-                                        onclick: move |e| {
+                                        onclick: move |e: MouseEvent| {
                                             if is_editing_item {
                                                 e.stop_propagation();
-                                            } else if editable {
+                                            } else if editable && !e.modifiers().shift() {
                                                 if let Some((start, end, raw)) = item_edit.clone() {
                                                     e.stop_propagation();
-                                                    state.start_editing_block(block_id, start, end, raw);
+                                                    let mut st = state;
+                                                    spawn(async move {
+                                                        let mut eval = document::eval(
+                                                            "const s = window.getSelection && window.getSelection(); dioxus.send(Boolean(s && !s.isCollapsed && s.toString().length > 0));",
+                                                        );
+                                                        let has_selection = eval.recv::<bool>().await.unwrap_or(false);
+                                                        if !has_selection {
+                                                            st.start_editing_block(block_id, start, end, raw);
+                                                        }
+                                                    });
                                                 }
                                             }
                                         },
@@ -649,24 +1507,49 @@ fn render_block_preview(
                                 } else {
                                     None
                                 };
-                                let edit_box_state: Option<(bool, usize)> = if item.checked.is_none() {
+                                let custom_box: Option<(&'static str, &'static str, usize)> = if item.checked.is_none() {
                                     match item.spans.first() {
-                                        Some(InlineSpan::Text(t)) if t.starts_with("[e] ") => {
+                                        Some(InlineSpan::Text(t)) if t == "[e]" || t.starts_with("[e] ") => {
                                             let idx = edit_idx;
                                             edit_idx += 1;
-                                            Some((false, idx))
+                                            Some(("e", "border-amber-500/75 text-amber-500 hover:bg-amber-500/10", idx))
                                         }
-                                        Some(InlineSpan::Text(t)) if t.starts_with("[E] ") => {
+                                        Some(InlineSpan::Text(t)) if t == "[E]" || t.starts_with("[E] ") => {
                                             let idx = edit_idx;
                                             edit_idx += 1;
-                                            Some((true, idx))
+                                            Some(("E", "border-primary bg-primary text-primary-foreground", idx))
+                                        }
+                                        Some(InlineSpan::Text(t)) if t == "[/]" || t.starts_with("[/] ") => {
+                                            let idx = edit_idx;
+                                            edit_idx += 1;
+                                            Some(("/", "border-sky-500/75 text-sky-400 hover:bg-sky-500/10", idx))
+                                        }
+                                        Some(InlineSpan::Text(t)) if t == "[!]" || t.starts_with("[!] ") => {
+                                            let idx = edit_idx;
+                                            edit_idx += 1;
+                                            Some(("!", "border-rose-500/80 text-rose-500 hover:bg-rose-500/10", idx))
+                                        }
+                                        Some(InlineSpan::Text(t)) if t == "[?]" || t.starts_with("[?] ") => {
+                                            let idx = edit_idx;
+                                            edit_idx += 1;
+                                            Some(("?", "border-violet-500/80 text-violet-400 hover:bg-violet-500/10", idx))
+                                        }
+                                        Some(InlineSpan::Text(t)) if t == "[*]" || t.starts_with("[*] ") => {
+                                            let idx = edit_idx;
+                                            edit_idx += 1;
+                                            Some(("*", "border-amber-400/80 text-amber-400 hover:bg-amber-400/10", idx))
+                                        }
+                                        Some(InlineSpan::Text(t)) if t == "[-]" || t.starts_with("[-] ") => {
+                                            let idx = edit_idx;
+                                            edit_idx += 1;
+                                            Some(("-", "border-muted-foreground/50 text-muted-foreground hover:bg-muted/40", idx))
                                         }
                                         _ => None,
                                     }
                                 } else {
                                     None
                                 };
-                                let display_spans: Vec<InlineSpan> = if edit_box_state.is_some() {
+                                let display_spans: Vec<InlineSpan> = if custom_box.is_some() {
                                     let mut cloned = item.spans.clone();
                                     if let Some(InlineSpan::Text(ref mut t)) = cloned.first_mut() {
                                         *t = t.get(4..).unwrap_or("").to_string();
@@ -678,13 +1561,22 @@ fn render_block_preview(
                                 rsx! {
                                     li {
                                         class: if is_editing_item { "list-none" } else { "flex items-start gap-2" },
-                                        onclick: move |e| {
+                                        onclick: move |e: MouseEvent| {
                                             if is_editing_item {
                                                 e.stop_propagation();
-                                            } else if editable {
+                                            } else if editable && !e.modifiers().shift() {
                                                 if let Some((start, end, raw)) = item_edit.clone() {
                                                     e.stop_propagation();
-                                                    state.start_editing_block(block_id, start, end, raw);
+                                                    let mut st = state;
+                                                    spawn(async move {
+                                                        let mut eval = document::eval(
+                                                            "const s = window.getSelection && window.getSelection(); dioxus.send(Boolean(s && !s.isCollapsed && s.toString().length > 0));",
+                                                        );
+                                                        let has_selection = eval.recv::<bool>().await.unwrap_or(false);
+                                                        if !has_selection {
+                                                            st.start_editing_block(block_id, start, end, raw);
+                                                        }
+                                                    });
                                                 }
                                             }
                                         },
@@ -705,26 +1597,66 @@ fn render_block_preview(
                                                         },
                                                     }
                                                 }
-                                            } else if let Some((checked, idx)) = edit_box_state {
+                                            } else if let Some((kind, style_cls, idx)) = custom_box {
                                                 button {
                                                     r#type: "button",
-                                                    title: "Toggle edit checkbox",
-                                                    class: if checked { "text-primary mt-0.5 hover:opacity-80 cursor-pointer shrink-0" } else { "text-muted-foreground mt-0.5 hover:text-foreground cursor-pointer shrink-0" },
+                                                    role: "checkbox",
+                                                    "aria-checked": (kind == "E").to_string(),
+                                                    title: "Toggle checkbox (- [{kind}])",
+                                                    class: "size-4 mt-1 shrink-0 rounded-[4px] border bg-transparent shadow-xs inline-flex items-center justify-center cursor-pointer {style_cls}",
                                                     onclick: move |e| {
                                                         e.stop_propagation();
                                                         state.toggle_edit_checkbox(raw_start, raw_end, idx);
                                                     },
-                                                    if checked {
-                                                        SquareCheckIcon { size: 15 }
-                                                    } else {
-                                                        SquareIcon { size: 15 }
+                                                    match kind {
+                                                        "E" => rsx! { SquareCheckIcon { size: 11 } },
+                                                        "e" => rsx! { PencilIcon { size: 10 } },
+                                                        "*" => rsx! { StarIcon { size: 10 } },
+                                                        "?" => rsx! { HelpCircleIcon { size: 10 } },
+                                                        "/" => rsx! {
+                                                            svg {
+                                                                width: "10",
+                                                                height: "10",
+                                                                view_box: "0 0 24 24",
+                                                                fill: "none",
+                                                                stroke: "currentColor",
+                                                                stroke_width: "2.5",
+                                                                circle { cx: "12", cy: "12", r: "8" }
+                                                                path { d: "M12 4a8 8 0 0 1 0 16Z", fill: "currentColor" }
+                                                            }
+                                                        },
+                                                        "!" => rsx! {
+                                                            svg {
+                                                                width: "10",
+                                                                height: "10",
+                                                                view_box: "0 0 24 24",
+                                                                fill: "none",
+                                                                stroke: "currentColor",
+                                                                stroke_width: "2.5",
+                                                                stroke_linecap: "round",
+                                                                line { x1: "12", y1: "5", x2: "12", y2: "14" }
+                                                                circle { cx: "12", cy: "18.5", r: "1", fill: "currentColor" }
+                                                            }
+                                                        },
+                                                        _ => rsx! {
+                                                            svg {
+                                                                width: "10",
+                                                                height: "10",
+                                                                view_box: "0 0 24 24",
+                                                                fill: "none",
+                                                                stroke: "currentColor",
+                                                                stroke_width: "2.5",
+                                                                stroke_linecap: "round",
+                                                                line { x1: "5", y1: "12", x2: "19", y2: "12" }
+                                                            }
+                                                        },
                                                     }
                                                 }
                                             } else {
                                                 span { class: "text-muted-foreground mt-0.5", "•" }
                                             }
                                             span {
-                                                class: if item.checked == Some(true) || edit_box_state.is_some_and(|(c, _)| c) { "line-through text-muted-foreground" } else { "" },
+                                                class: if item.checked == Some(true) || custom_box.is_some_and(|(k, ..)| k == "E" || k == "-") { "line-through text-muted-foreground" } else { "" },
                                                 {render_inline_spans(&display_spans, state)}
                                             }
                                         }
@@ -758,29 +1690,13 @@ fn render_block_preview(
             }
         }
         BlockKind::Table { headers, rows } => rsx! {
-            div { class: "overflow-x-auto rounded-lg border border-border",
-                table { class: "w-full text-left text-xs border-collapse",
-                    thead { class: "bg-muted/60 border-b border-border",
-                        tr {
-                            for cell in headers {
-                                th { class: "px-3 py-2 font-semibold text-foreground",
-                                    {render_inline_spans(cell, state)}
-                                }
-                            }
-                        }
-                    }
-                    tbody { class: "divide-y divide-border/60",
-                        for row in rows {
-                            tr { class: "hover:bg-muted/25",
-                                for cell in row {
-                                    td { class: "px-3 py-2 text-foreground/90",
-                                        {render_inline_spans(cell, state)}
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+            InteractiveTableBlock {
+                raw: block.raw.clone(),
+                raw_start,
+                raw_end,
+                headers: headers.clone(),
+                rows: rows.clone(),
+                editable,
             }
         },
         BlockKind::CodeBlock { language, code } => {

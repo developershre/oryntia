@@ -163,6 +163,54 @@ impl FieldType {
     }
 }
 
+/// SQL referential action for `ON DELETE` and `ON UPDATE` foreign key clauses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum ReferentialAction {
+    #[default]
+    Cascade,
+    SetNull,
+    Restrict,
+    NoAction,
+    SetDefault,
+}
+
+impl ReferentialAction {
+    pub const ALL: [Self; 5] = [
+        Self::Cascade,
+        Self::SetNull,
+        Self::Restrict,
+        Self::NoAction,
+        Self::SetDefault,
+    ];
+
+    pub fn as_sql(&self) -> &'static str {
+        match self {
+            Self::Cascade => "CASCADE",
+            Self::SetNull => "SET NULL",
+            Self::Restrict => "RESTRICT",
+            Self::NoAction => "NO ACTION",
+            Self::SetDefault => "SET DEFAULT",
+        }
+    }
+
+    pub fn from_sql(raw: &str) -> Option<Self> {
+        let up = raw.trim().to_ascii_uppercase();
+        if up.starts_with("SET NULL") {
+            Some(Self::SetNull)
+        } else if up.starts_with("SET DEFAULT") {
+            Some(Self::SetDefault)
+        } else if up.starts_with("NO ACTION") {
+            Some(Self::NoAction)
+        } else if up.starts_with("RESTRICT") {
+            Some(Self::Restrict)
+        } else if up.starts_with("CASCADE") {
+            Some(Self::Cascade)
+        } else {
+            None
+        }
+    }
+}
+
 /// Column or document field definition.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DbColumn {
@@ -175,11 +223,23 @@ pub struct DbColumn {
     pub unique: bool,
     pub indexed: bool,
     #[serde(default)]
+    pub auto_increment: bool,
+    #[serde(default)]
     pub default_value: String,
+    #[serde(default)]
+    pub check_expr: String,
     #[serde(default)]
     pub ref_table: Option<String>,
     #[serde(default)]
     pub ref_column: Option<String>,
+    #[serde(default)]
+    pub on_delete: ReferentialAction,
+    #[serde(default = "default_on_update_action")]
+    pub on_update: ReferentialAction,
+}
+
+fn default_on_update_action() -> ReferentialAction {
+    ReferentialAction::NoAction
 }
 
 impl DbColumn {
@@ -192,9 +252,13 @@ impl DbColumn {
             nullable: true,
             unique: false,
             indexed: false,
+            auto_increment: false,
             default_value: String::new(),
+            check_expr: String::new(),
             ref_table: None,
             ref_column: None,
+            on_delete: ReferentialAction::Cascade,
+            on_update: ReferentialAction::NoAction,
         }
     }
 
@@ -265,7 +329,11 @@ pub struct DbSchemaDocument {
 
 impl Default for DbSchemaDocument {
     fn default() -> Self {
-        Self::starter_blog()
+        Self {
+            name: "new_schema".to_string(),
+            engine: DbEngine::Sql,
+            tables: Vec::new(),
+        }
     }
 }
 
@@ -640,7 +708,7 @@ impl DbSchemaDocument {
         let statements = split_top_level_statements(&stripped);
         let mut tables: Vec<DbTable> = Vec::new();
         let mut pending_indexes: Vec<(String, String, bool)> = Vec::new();
-        let mut pending_fks: Vec<(String, String, String, String)> = Vec::new();
+        let mut pending_fks: Vec<(String, String, String, String, ReferentialAction, ReferentialAction)> = Vec::new();
 
         for (stmt_line, stmt) in statements {
             let trimmed = stmt.trim();
@@ -666,8 +734,8 @@ impl DbSchemaDocument {
                     }
                 }
             } else if upper.starts_with("ALTER TABLE") {
-                if let Some((tname, col, rt, rc)) = parse_alter_table_fk(trimmed) {
-                    pending_fks.push((tname, col, rt, rc));
+                if let Some((tname, col, rt, rc, on_del, on_upd)) = parse_alter_table_fk(trimmed) {
+                    pending_fks.push((tname, col, rt, rc, on_del, on_upd));
                 }
             } else if upper.starts_with("CREATE SCHEMA") {
                 let parts: Vec<&str> = trimmed.split_whitespace().collect();
@@ -690,11 +758,13 @@ impl DbSchemaDocument {
         }
 
         // Apply ALTER TABLE FKs
-        for (tname, cname, rt, rc) in pending_fks {
+        for (tname, cname, rt, rc, on_del, on_upd) in pending_fks {
             if let Some(tbl) = tables.iter_mut().find(|t| t.name.eq_ignore_ascii_case(&tname)) {
                 if let Some(col) = tbl.columns.iter_mut().find(|c| c.name.eq_ignore_ascii_case(&cname)) {
                     col.ref_table = Some(rt);
                     col.ref_column = Some(rc);
+                    col.on_delete = on_del;
+                    col.on_update = on_upd;
                 }
             }
         }
@@ -923,7 +993,11 @@ impl DbSchemaDocument {
                 let mut parts = vec![format!("    {cname} {ty}")];
                 if col.primary_key {
                     parts.push("PRIMARY KEY".to_string());
-                    if self.engine == DbEngine::Postgres
+                    if col.auto_increment && self.engine != DbEngine::Postgres {
+                        parts.push("AUTO_INCREMENT".to_string());
+                    } else if col.auto_increment && self.engine == DbEngine::Postgres {
+                        parts.push("GENERATED BY DEFAULT AS IDENTITY".to_string());
+                    } else if self.engine == DbEngine::Postgres
                         && col.field_type == FieldType::Id
                         && col.default_value.trim().is_empty()
                     {
@@ -939,15 +1013,23 @@ impl DbSchemaDocument {
                 if !col.default_value.trim().is_empty() {
                     parts.push(format!("DEFAULT {}", col.default_value.trim()));
                 }
+                if !col.check_expr.trim().is_empty() {
+                    parts.push(format!("CHECK ({})", col.check_expr.trim()));
+                }
                 defs.push(parts.join(" "));
 
                 if let (Some(rt), Some(rc)) = (&col.ref_table, &col.ref_column) {
                     if !rt.trim().is_empty() && !rc.trim().is_empty() {
-                        fks.push(format!(
-                            "    CONSTRAINT fk_{tname}_{cname} FOREIGN KEY ({cname}) REFERENCES {}({}) ON DELETE CASCADE",
+                        let mut fk_sql = format!(
+                            "    CONSTRAINT fk_{tname}_{cname} FOREIGN KEY ({cname}) REFERENCES {}({}) ON DELETE {}",
                             sanitize_ident(rt, "ref_table"),
-                            sanitize_ident(rc, "id")
-                        ));
+                            sanitize_ident(rc, "id"),
+                            col.on_delete.as_sql()
+                        );
+                        if col.on_update != ReferentialAction::NoAction {
+                            fk_sql.push_str(&format!(" ON UPDATE {}", col.on_update.as_sql()));
+                        }
+                        fks.push(fk_sql);
                     }
                 }
                 if col.indexed && !col.primary_key && !col.unique {
@@ -1303,7 +1385,7 @@ fn parse_create_table_stmt(stmt: &str, idx: usize) -> Result<DbTable, String> {
     let mut columns: Vec<DbColumn> = Vec::new();
     let mut table_pks: Vec<String> = Vec::new();
     let mut table_uniques: Vec<String> = Vec::new();
-    let mut table_fks: Vec<(String, String, String)> = Vec::new();
+    let mut table_fks: Vec<(String, String, String, ReferentialAction, ReferentialAction)> = Vec::new();
 
     for item in items {
         let trimmed = item.trim();
@@ -1324,7 +1406,8 @@ fn parse_create_table_stmt(stmt: &str, idx: usize) -> Result<DbTable, String> {
                     let fk_col = clean_ident(&after_fk[c1 + 1..c2]);
                     let after_col = &after_fk[c2 + 1..];
                     if let Some((rt, rc)) = parse_references_clause(after_col) {
-                        table_fks.push((fk_col, rt, rc));
+                        let (on_del, on_upd) = parse_referential_actions(after_col);
+                        table_fks.push((fk_col, rt, rc, on_del, on_upd));
                     }
                 }
             } else if let Some(pk_pos) = upper.find("PRIMARY KEY") {
@@ -1361,13 +1444,15 @@ fn parse_create_table_stmt(stmt: &str, idx: usize) -> Result<DbTable, String> {
             col.unique = true;
         }
     }
-    for (fk_col, rt, rc) in table_fks {
+    for (fk_col, rt, rc, on_del, on_upd) in table_fks {
         if let Some(col) = columns
             .iter_mut()
             .find(|c| c.name.eq_ignore_ascii_case(&fk_col))
         {
             col.ref_table = Some(rt);
             col.ref_column = Some(rc);
+            col.on_delete = on_del;
+            col.on_update = on_upd;
         }
     }
 
@@ -1416,6 +1501,20 @@ fn parse_sql_column_def(def: &str) -> Option<DbColumn> {
         col.primary_key = true;
         col.nullable = false;
     }
+    if rest_up.contains("AUTO_INCREMENT")
+        || rest_up.contains("AUTOINCREMENT")
+        || rest_up.contains("AS IDENTITY")
+        || matches!(
+            col.raw_type
+                .as_deref()
+                .unwrap_or("")
+                .to_ascii_uppercase()
+                .as_str(),
+            "SERIAL" | "BIGSERIAL" | "SMALLSERIAL"
+        )
+    {
+        col.auto_increment = true;
+    }
     if rest_up.contains("NOT NULL") {
         col.nullable = false;
     }
@@ -1423,8 +1522,34 @@ fn parse_sql_column_def(def: &str) -> Option<DbColumn> {
         col.unique = true;
     }
     if let Some((rt, rc)) = parse_references_clause(&rest) {
+        let (on_del, on_upd) = parse_referential_actions(&rest);
         col.ref_table = Some(rt);
         col.ref_column = Some(rc);
+        col.on_delete = on_del;
+        col.on_update = on_upd;
+    }
+    if let Some(chk_pos) = rest_up.find("CHECK") {
+        let after_chk = rest[chk_pos + "CHECK".len()..].trim();
+        if let Some(p1) = after_chk.find('(') {
+            let mut depth = 0usize;
+            let mut end_idx = None;
+            for (i, ch) in after_chk[p1..].char_indices() {
+                match ch {
+                    '(' => depth += 1,
+                    ')' => {
+                        depth = depth.saturating_sub(1);
+                        if depth == 0 {
+                            end_idx = Some(p1 + i);
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(p2) = end_idx {
+                col.check_expr = after_chk[p1 + 1..p2].trim().to_string();
+            }
+        }
     }
     if let Some(def_pos) = rest_up.find("DEFAULT") {
         let after_def = rest[def_pos + "DEFAULT".len()..].trim();
@@ -1528,7 +1653,22 @@ fn parse_create_index_stmt(stmt: &str) -> Option<(String, Vec<String>)> {
     Some((tname, cols))
 }
 
-fn parse_alter_table_fk(stmt: &str) -> Option<(String, String, String, String)> {
+fn parse_referential_actions(text: &str) -> (ReferentialAction, ReferentialAction) {
+    let up = text.to_ascii_uppercase();
+    let on_del = up
+        .find("ON DELETE")
+        .and_then(|pos| ReferentialAction::from_sql(&up[pos + "ON DELETE".len()..]))
+        .unwrap_or(ReferentialAction::Cascade);
+    let on_upd = up
+        .find("ON UPDATE")
+        .and_then(|pos| ReferentialAction::from_sql(&up[pos + "ON UPDATE".len()..]))
+        .unwrap_or(ReferentialAction::NoAction);
+    (on_del, on_upd)
+}
+
+fn parse_alter_table_fk(
+    stmt: &str,
+) -> Option<(String, String, String, String, ReferentialAction, ReferentialAction)> {
     let up = stmt.to_ascii_uppercase();
     let after_alter = stmt["ALTER TABLE".len()..].trim();
     let tname = clean_ident(after_alter.split_whitespace().next()?);
@@ -1537,8 +1677,10 @@ fn parse_alter_table_fk(stmt: &str) -> Option<(String, String, String, String)> 
     let c1 = after_fk.find('(')?;
     let c2 = after_fk.find(')')?;
     let col = clean_ident(&after_fk[c1 + 1..c2]);
-    let (rt, rc) = parse_references_clause(&after_fk[c2 + 1..])?;
-    Some((tname, col, rt, rc))
+    let after_col = &after_fk[c2 + 1..];
+    let (rt, rc) = parse_references_clause(after_col)?;
+    let (on_del, on_upd) = parse_referential_actions(after_col);
+    Some((tname, col, rt, rc, on_del, on_upd))
 }
 
 fn parse_mongo_collection(cname: &str, block: &str, idx: usize) -> DbTable {

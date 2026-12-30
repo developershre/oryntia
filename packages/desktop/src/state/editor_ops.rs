@@ -604,7 +604,7 @@ impl WorkspaceState {
         }
     }
 
-    /// Delete lines covered by a non-collapsed DOM selection inside the Live Preview page.
+    /// Delete lines/blocks covered by a non-collapsed DOM selection inside the Live Preview page.
     pub async fn delete_selected_note_lines(&mut self) {
         if !(self.active_doc_editable)() {
             return;
@@ -631,33 +631,42 @@ impl WorkspaceState {
                 dioxus.send(null);
                 return;
             }
-            const findIdx = (node) => {
+            const findBlock = (node) => {
                 let cur = node.nodeType === 1 ? node : node.parentElement;
                 while (cur && cur !== noteEl) {
-                    if (cur.hasAttribute && cur.hasAttribute('data-line-idx')) {
-                        return parseInt(cur.getAttribute('data-line-idx'), 10);
+                    if (cur.hasAttribute && cur.hasAttribute('data-raw-start')) {
+                        return cur;
                     }
                     cur = cur.parentElement;
                 }
                 return null;
             };
-            let startIdx = findIdx(range.startContainer);
-            let endIdx = findIdx(range.endContainer);
-            const allLineEls = noteEl.querySelectorAll('[data-line-idx]');
-            if (startIdx === null && allLineEls.length > 0) startIdx = 0;
-            if (endIdx === null && allLineEls.length > 0) {
-                const last = allLineEls[allLineEls.length - 1];
-                endIdx = parseInt(last.getAttribute('data-line-idx'), 10);
+            const allBlocks = noteEl.querySelectorAll('[data-raw-start]');
+            const startBlock = findBlock(range.startContainer) || (allBlocks.length ? allBlocks[0] : null);
+            const endBlock = findBlock(range.endContainer) || (allBlocks.length ? allBlocks[allBlocks.length - 1] : null);
+            if (!startBlock || !endBlock) {
+                dioxus.send(null);
+                return;
             }
+            const s1 = parseInt(startBlock.getAttribute('data-raw-start'), 10);
+            const e1 = parseInt(startBlock.getAttribute('data-raw-end'), 10);
+            const s2 = parseInt(endBlock.getAttribute('data-raw-start'), 10);
+            const e2 = parseInt(endBlock.getAttribute('data-raw-end'), 10);
+            const rawStart = Math.min(s1, s2);
+            const rawEnd = Math.max(e1, e2);
+            const singleBlock = startBlock === endBlock;
+            const blockTextLen = (startBlock.innerText || '').trim().length;
             const selectedText = sel.toString();
             sel.removeAllRanges();
-            dioxus.send({ start: startIdx, end: endIdx, text: selectedText });
+            dioxus.send({ raw_start: rawStart, raw_end: rawEnd, single_block: singleBlock, block_text_len: blockTextLen, text: selectedText });
             "#,
         );
         #[derive(serde::Deserialize)]
         struct SelRange {
-            start: Option<usize>,
-            end: Option<usize>,
+            raw_start: usize,
+            raw_end: usize,
+            single_block: bool,
+            block_text_len: usize,
             text: String,
         }
         let Ok(Some(sel)) = eval.recv::<Option<SelRange>>().await else {
@@ -667,54 +676,35 @@ impl WorkspaceState {
             return;
         }
         let content = (self.active_note_content)();
-        let (fm_raw, body) = if let Some(after) = content
-            .strip_prefix("---\r\n")
-            .or_else(|| content.strip_prefix("---\n"))
-        {
-            if let Some(end_idx) = after.find("\n---") {
-                let split_at = (content.len() - after.len()) + end_idx + 4;
-                let rest = &content[split_at..];
-                let nl = if rest.starts_with("\r\n") {
-                    2
-                } else if rest.starts_with('\n') {
-                    1
-                } else {
-                    0
-                };
-                (&content[..split_at + nl], &content[split_at + nl..])
-            } else {
-                ("", content.as_str())
-            }
-        } else {
-            ("", content.as_str())
-        };
-
-        self.push_note_undo();
-        let mut lines: Vec<String> = body
-            .split('\n')
-            .map(|s| s.trim_end_matches('\r').to_string())
-            .collect();
-        if lines.is_empty() {
+        let start = sel.raw_start.min(content.len());
+        let end = sel.raw_end.min(content.len()).max(start);
+        if start == end {
             return;
         }
-        if let (Some(s), Some(e)) = (sel.start, sel.end) {
-            let lo = s.min(e).min(lines.len() - 1);
-            let hi = s.max(e).min(lines.len() - 1);
-            if lo == 0 && hi == lines.len() - 1 && sel.text.lines().count() >= lines.len().saturating_sub(1) {
-                lines.clear();
-            } else if lo == hi {
-                if let Some(pos) = lines[lo].find(sel.text.trim()) {
-                    let t = sel.text.trim();
-                    lines[lo].replace_range(pos..pos + t.len(), "");
-                } else {
-                    lines.remove(lo);
-                }
-            } else {
-                lines.drain(lo..=hi);
+
+        self.push_note_undo();
+        let mut updated = String::with_capacity(content.len());
+        if sel.single_block && sel.text.trim().len() < sel.block_text_len {
+            let block_slice = &content[start..end];
+            if let Some(pos) = block_slice.find(sel.text.trim()) {
+                let t = sel.text.trim();
+                updated.push_str(&content[..start + pos]);
+                updated.push_str(&content[start + pos + t.len()..]);
+                self.active_note_content.set(updated);
+                self.is_dirty.set(true);
+                return;
             }
         }
-        let new_body = lines.join("\n");
-        self.active_note_content.set(format!("{fm_raw}{new_body}"));
+
+        let mut cut_end = end;
+        if content[cut_end..].starts_with("\r\n") {
+            cut_end += 2;
+        } else if content[cut_end..].starts_with('\n') {
+            cut_end += 1;
+        }
+        updated.push_str(&content[..start]);
+        updated.push_str(&content[cut_end..]);
+        self.active_note_content.set(updated);
         self.is_dirty.set(true);
     }
 

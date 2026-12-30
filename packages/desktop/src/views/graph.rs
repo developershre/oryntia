@@ -529,7 +529,7 @@ pub fn GraphView(#[props(default = false)] split_mode: bool) -> Element {
 
                     // Obsidian-style floating collapsible graph controls in top-right
                     if panel_open() {
-                        div { class: "absolute top-3 right-3 w-64 rounded-xl border border-border bg-card/95 backdrop-blur-sm shadow-lg text-xs select-none overflow-hidden",
+                        div { class: "absolute top-3 right-3 w-64 rounded-xl border border-border bg-card/95 backdrop-blur-sm shadow-xs text-xs select-none overflow-hidden",
                             div { class: "h-8 px-3 border-b border-border/60 flex items-center justify-between text-muted-foreground",
                                 span { class: "text-[11px] font-medium text-foreground", "Graph settings" }
                                 div { class: "flex items-center gap-1",

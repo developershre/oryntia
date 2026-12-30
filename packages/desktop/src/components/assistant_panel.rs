@@ -181,7 +181,10 @@ pub fn AssistantChat(#[props(default = false)] compact: bool) -> Element {
         None => "Add AI provider (Settings)".to_string(),
     };
 
-    let pad_cls = if compact { "p-2.5" } else { "px-5 py-4" };
+    let setup_msg_empty = setup_msg.clone();
+    let win_setup_empty = window.clone();
+    let pad_cls = if compact { "p-2.5" } else { "px-6 py-4" };
+    let container_cls = if compact { "w-full" } else { "w-full max-w-3xl mx-auto" };
 
     rsx! {
         div { class: "flex-1 flex flex-col min-h-0 min-w-0",
@@ -273,24 +276,31 @@ pub fn AssistantChat(#[props(default = false)] compact: bool) -> Element {
                 ScrollAreaViewport {
                     id: "{scroll_id}",
                     class: "h-full w-full overflow-y-auto overflow-x-hidden {pad_cls}",
-                    ScrollAreaContent { class: "w-full space-y-3",
+                    ScrollAreaContent { class: "{container_cls} space-y-3",
                     if messages.is_empty() {
                         div {
                             class: if compact {
                                 "py-5 flex flex-col items-center text-center gap-3"
                             } else {
-                                "py-10 flex flex-col items-center text-center gap-4"
+                                "min-h-[60vh] py-8 flex flex-col items-center justify-center text-center gap-4"
                             },
                             CardSurface {
                                 variant: CardVariant::Primary,
                                 size: CardSize::Xs,
-                                class: "h-9 w-9 p-0 flex items-center justify-center rounded-xl bg-primary/10 border-primary/30 text-primary",
+                                class: "h-10 w-10 p-0 flex items-center justify-center rounded-xl bg-primary/10 border-primary/30 text-primary",
                                 SparklesIcon { size: 18 }
                             }
-                            h3 { class: "text-sm font-semibold text-foreground",
-                                match vault.as_ref() {
-                                    Some(v) => format!("Ask {}", v.name),
-                                    None => "AI Assistant".to_string(),
+                            div { class: "space-y-1",
+                                h3 { class: "text-base font-semibold text-foreground",
+                                    match vault.as_ref() {
+                                        Some(v) => format!("Ask {}", v.name),
+                                        None => "AI Assistant".to_string(),
+                                    }
+                                }
+                                if !compact {
+                                    p { class: "text-xs text-muted-foreground",
+                                        "Ask questions grounded in your notes, links, and tasks."
+                                    }
                                 }
                             }
                             div {
@@ -313,6 +323,19 @@ pub fn AssistantChat(#[props(default = false)] compact: bool) -> Element {
                                             _ => rsx! { SquareCheckIcon { size: 13, class: "text-primary shrink-0" } },
                                         }
                                         span { class: "truncate", "{label}" }
+                                    }
+                                }
+                            }
+                            if !compact {
+                                if let Some((title, desc)) = setup_msg_empty {
+                                    Button {
+                                        variant: ButtonVariant::Soft,
+                                        size: ButtonSize::Sm,
+                                        title: "{desc}",
+                                        class: "mt-1 gap-2 border border-primary/30 px-3.5 text-xs",
+                                        onclick: move |_| open_settings_window(&state, &win_setup_empty),
+                                        SettingsIcon { size: 13, class: "text-primary shrink-0" }
+                                        span { "{title}" }
                                     }
                                 }
                             }
@@ -352,9 +375,9 @@ pub fn AssistantChat(#[props(default = false)] compact: bool) -> Element {
 
             Separator {}
 
-            // Full-width shadcn composer with wider Send Button
+            // Centered shadcn composer with Send Button
             div { class: "shrink-0 {pad_cls}",
-                div { class: "w-full flex items-end gap-2",
+                div { class: "{container_cls} flex items-end gap-2",
                     Textarea {
                         size: TextareaSize::Sm,
                         disabled: loading,

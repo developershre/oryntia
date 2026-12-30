@@ -1255,7 +1255,7 @@ pub fn CanvasView() -> Element {
 
                 // Floating Top-Right Pill (Undo/Redo + Zoom + Fit + Snap + Grid + Export SVG)
                 div {
-                    class: "absolute top-3.5 right-3.5 z-20 flex items-center gap-1.5 rounded-2xl bg-card/90 px-2.5 py-1.5 shadow-xl ring-1 ring-black/5 dark:ring-white/10 backdrop-blur-md text-xs",
+                    class: "absolute top-3.5 right-3.5 z-20 flex items-center gap-1.5 rounded-2xl bg-card/90 px-2.5 py-1.5 shadow-sm ring-1 ring-black/5 dark:ring-white/10 backdrop-blur-md text-xs",
                     onmousedown: move |e: MouseEvent| e.stop_propagation(),
                     Button {
                         variant: ButtonVariant::Ghost,
@@ -2150,7 +2150,7 @@ pub fn CanvasView() -> Element {
                                 });
                                 let node_for_port = node.clone();
                                 let dim_pill = if is_locked {
-                                    format!("{:.0} × {:.0} 🔒", w, h)
+                                    format!("{:.0} × {:.0} [locked]", w, h)
                                 } else {
                                     format!("{:.0} × {:.0}", w, h)
                                 };
@@ -2969,9 +2969,9 @@ pub fn CanvasView() -> Element {
                                 textarea {
                                     style: "height: {height}px;",
                                     class: if is_code_node {
-                                        "w-full rounded-b border-2 border-[#0d99ff] bg-[#0d1117] p-2.5 font-mono text-xs text-[#e6edf3] outline-none resize-none shadow-xl leading-relaxed"
+                                        "w-full rounded-b border-2 border-[#0d99ff] bg-[#0d1117] p-2.5 font-mono text-xs text-[#e6edf3] outline-none resize-none shadow-sm leading-relaxed"
                                     } else {
-                                        "w-full rounded border-2 border-[#0d99ff] bg-background/95 p-2 text-xs text-foreground outline-none resize-none shadow-lg"
+                                        "w-full rounded border-2 border-[#0d99ff] bg-background/95 p-2 text-xs text-foreground outline-none resize-none shadow-xs"
                                     },
                                     value: "{editing_text}",
                                     autofocus: true,
@@ -3012,7 +3012,7 @@ pub fn CanvasView() -> Element {
                         let json_for_copy = live_json.clone();
                         rsx! {
                             div {
-                                class: "mv-panel-enter absolute top-16 right-3.5 bottom-20 w-84 z-25 rounded-2xl bg-card/95 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 backdrop-blur-md flex flex-col overflow-hidden text-xs",
+                                class: "mv-panel-enter absolute top-16 right-3.5 bottom-20 w-84 z-25 rounded-2xl bg-card/95 shadow-sm ring-1 ring-black/5 dark:ring-white/10 backdrop-blur-md flex flex-col overflow-hidden text-xs",
                                 onmousedown: move |e: MouseEvent| e.stop_propagation(),
                                 Tabs {
                                     default_value: Some("json".to_string()),
@@ -3166,7 +3166,7 @@ pub fn CanvasView() -> Element {
                                 rsx! {
                                     div {
                                         style: "position: fixed; left: {sx}px; top: {sy}px; transform: translate(8px, 8px);",
-                                        class: "z-50 w-72 rounded-xl border border-border/80 bg-popover/95 p-4 text-popover-foreground shadow-xl shadow-black/15 ring-1 ring-foreground/5 backdrop-blur-md space-y-3 text-xs",
+                                        class: "z-50 w-72 rounded-xl border border-border/80 bg-popover/95 p-4 text-popover-foreground shadow-sm shadow-black/15 ring-1 ring-foreground/5 backdrop-blur-md space-y-3 text-xs",
                                         onmousedown: move |e: MouseEvent| e.stop_propagation(),
 
                                         div { class: "flex items-center justify-between pb-2",
@@ -3516,7 +3516,7 @@ pub fn CanvasView() -> Element {
                                 rsx! {
                                     div {
                                         style: "position: fixed; left: {sx}px; top: {sy}px; transform: translate(8px, 8px);",
-                                        class: "z-50 w-60 rounded-xl border border-border/80 bg-popover/95 p-4 text-popover-foreground shadow-xl shadow-black/15 ring-1 ring-foreground/5 backdrop-blur-md space-y-2.5 text-xs",
+                                        class: "z-50 w-60 rounded-xl border border-border/80 bg-popover/95 p-4 text-popover-foreground shadow-sm shadow-black/15 ring-1 ring-foreground/5 backdrop-blur-md space-y-2.5 text-xs",
                                         onmousedown: move |e: MouseEvent| e.stop_propagation(),
 
                                         div { class: "flex items-center justify-between pb-2",
@@ -3685,7 +3685,7 @@ pub fn CanvasView() -> Element {
                         RightClickSheet::Canvas { x: sx, y: sy } => rsx! {
                             div {
                                 style: "position: fixed; left: {sx}px; top: {sy}px; transform: translate(8px, 8px);",
-                                class: "z-50 w-56 rounded-xl border border-border/80 bg-popover/95 p-4 text-popover-foreground shadow-xl shadow-black/15 ring-1 ring-foreground/5 backdrop-blur-md space-y-2.5 text-xs",
+                                class: "z-50 w-56 rounded-xl border border-border/80 bg-popover/95 p-4 text-popover-foreground shadow-sm shadow-black/15 ring-1 ring-foreground/5 backdrop-blur-md space-y-2.5 text-xs",
                                 onmousedown: move |e: MouseEvent| e.stop_propagation(),
 
                                 div { class: "flex items-center justify-between pb-1.5 border-b border-border/60",
@@ -3747,7 +3747,7 @@ pub fn CanvasView() -> Element {
                             if editing_node().is_none() && right_sheet().is_none() {
                                 div { class: "pointer-events-none absolute bottom-20 inset-x-0 z-30 flex justify-center",
                                     div {
-                                        class: "pointer-events-auto flex items-center gap-1.5 rounded-2xl bg-card/95 px-2.5 py-1.5 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 backdrop-blur-md text-xs",
+                                        class: "pointer-events-auto flex items-center gap-1.5 rounded-2xl bg-card/95 px-2.5 py-1.5 shadow-sm ring-1 ring-black/5 dark:ring-white/10 backdrop-blur-md text-xs",
                                         onmousedown: move |e: MouseEvent| e.stop_propagation(),
 
                                     // Style Popover (Fill + Border Width + Opacity)
@@ -3784,7 +3784,7 @@ pub fn CanvasView() -> Element {
                                                 }
                                                 if style_open {
                                                     div {
-                                                        class: "mv-panel-enter absolute bottom-full mb-3 left-0 z-50 w-60 rounded-2xl bg-popover/95 backdrop-blur-md p-3.5 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 space-y-3 text-xs",
+                                                        class: "mv-panel-enter absolute bottom-full mb-3 left-0 z-50 w-60 rounded-2xl bg-popover/95 backdrop-blur-md p-3.5 shadow-sm ring-1 ring-black/5 dark:ring-white/10 space-y-3 text-xs",
                                                         div { class: "text-xs font-semibold text-foreground", "Appearance" }
                                                     div { class: "space-y-1.5",
                                                         div { class: "flex items-center justify-between text-[11px] text-muted-foreground",
@@ -4087,7 +4087,7 @@ pub fn CanvasView() -> Element {
                                                     }
                                                     if align_open {
                                                         div {
-                                                            class: "mv-panel-enter absolute bottom-full mb-3 left-1/2 -translate-x-1/2 z-50 w-44 rounded-2xl bg-popover/95 backdrop-blur-md p-1.5 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 space-y-0.5 text-xs",
+                                                            class: "mv-panel-enter absolute bottom-full mb-3 left-1/2 -translate-x-1/2 z-50 w-44 rounded-2xl bg-popover/95 backdrop-blur-md p-1.5 shadow-sm ring-1 ring-black/5 dark:ring-white/10 space-y-0.5 text-xs",
                                                             for (axis, tip) in [
                                                                 (AlignAxis::Left, "Align Left"),
                                                                 (AlignAxis::CenterH, "Align Center"),
@@ -4314,7 +4314,7 @@ pub fn CanvasView() -> Element {
                                         class: "pointer-events-auto",
                                         onmousedown: move |e: MouseEvent| e.stop_propagation(),
                                         div {
-                                            class: "flex flex-row items-center gap-1.5 rounded-2xl bg-card/95 text-card-foreground px-3 py-2 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 backdrop-blur-md",
+                                            class: "flex flex-row items-center gap-1.5 rounded-2xl bg-card/95 text-card-foreground px-3 py-2 shadow-sm ring-1 ring-black/5 dark:ring-white/10 backdrop-blur-md",
 
                                             // 1. Move / Hand Split Pill
                                             div {
@@ -4354,7 +4354,7 @@ pub fn CanvasView() -> Element {
                                                 }
                                                 if cur_menu == Some("move") {
                                                     div {
-                                                        class: "mv-panel-enter absolute bottom-full mb-3 left-0 z-50 w-44 rounded-2xl bg-popover/95 backdrop-blur-md p-1.5 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 space-y-0.5 text-xs",
+                                                        class: "mv-panel-enter absolute bottom-full mb-3 left-0 z-50 w-44 rounded-2xl bg-popover/95 backdrop-blur-md p-1.5 shadow-sm ring-1 ring-black/5 dark:ring-white/10 space-y-0.5 text-xs",
                                                         for (mt, mname, mkey) in [
                                                             (CanvasTool::Select, "Move", "v"),
                                                             (CanvasTool::Pan, "Hand tool", "h"),
@@ -4416,7 +4416,7 @@ pub fn CanvasView() -> Element {
                                                 }
                                                 if cur_menu == Some("frame") {
                                                     div {
-                                                        class: "mv-panel-enter absolute bottom-full mb-3 left-0 z-50 w-48 rounded-2xl bg-popover/95 backdrop-blur-md p-1.5 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 space-y-0.5 text-xs",
+                                                        class: "mv-panel-enter absolute bottom-full mb-3 left-0 z-50 w-48 rounded-2xl bg-popover/95 backdrop-blur-md p-1.5 shadow-sm ring-1 ring-black/5 dark:ring-white/10 space-y-0.5 text-xs",
                                                         for (ft, fname, fkey) in [
                                                             (CanvasTool::Frame, "Frame", "f"),
                                                             (CanvasTool::Section, "Section", "shift+s"),
@@ -4481,7 +4481,7 @@ pub fn CanvasView() -> Element {
                                                 }
                                                 if cur_menu == Some("shapes") {
                                                     div {
-                                                        class: "mv-panel-enter absolute bottom-full mb-3 left-1/2 -translate-x-1/2 z-50 w-64 rounded-2xl bg-popover/95 backdrop-blur-md p-2 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 space-y-2 text-xs",
+                                                        class: "mv-panel-enter absolute bottom-full mb-3 left-1/2 -translate-x-1/2 z-50 w-64 rounded-2xl bg-popover/95 backdrop-blur-md p-2 shadow-sm ring-1 ring-black/5 dark:ring-white/10 space-y-2 text-xs",
                                                         div { class: "px-2 pt-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground",
                                                             "Shapes"
                                                         }
@@ -4601,7 +4601,7 @@ pub fn CanvasView() -> Element {
                                                 }
                                                 if cur_menu == Some("draw") {
                                                     div {
-                                                        class: "mv-panel-enter absolute bottom-full mb-3 left-1/2 -translate-x-1/2 z-50 w-44 rounded-2xl bg-popover/95 backdrop-blur-md p-1.5 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 space-y-0.5 text-xs",
+                                                        class: "mv-panel-enter absolute bottom-full mb-3 left-1/2 -translate-x-1/2 z-50 w-44 rounded-2xl bg-popover/95 backdrop-blur-md p-1.5 shadow-sm ring-1 ring-black/5 dark:ring-white/10 space-y-0.5 text-xs",
                                                         for (ct, cname, key_hint) in [
                                                             (CanvasTool::Pen, "Pencil", "p"),
                                                             (CanvasTool::Arrow, "Arrow", "a"),
@@ -4687,7 +4687,7 @@ pub fn CanvasView() -> Element {
                                                 }
                                                 if cur_menu == Some("notes") {
                                                     div {
-                                                        class: "mv-panel-enter absolute bottom-full mb-3 left-1/2 -translate-x-1/2 z-50 w-64 rounded-2xl bg-popover/95 backdrop-blur-md p-2 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 text-xs",
+                                                        class: "mv-panel-enter absolute bottom-full mb-3 left-1/2 -translate-x-1/2 z-50 w-64 rounded-2xl bg-popover/95 backdrop-blur-md p-2 shadow-sm ring-1 ring-black/5 dark:ring-white/10 text-xs",
                                                         div { class: "px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground",
                                                             "Link Vault Note"
                                                         }
@@ -4767,7 +4767,7 @@ pub fn CanvasView() -> Element {
                                                 }
                                                 if cur_menu == Some("schemas") {
                                                     div {
-                                                        class: "mv-panel-enter absolute bottom-full mb-3 left-1/2 -translate-x-1/2 z-50 w-64 rounded-2xl bg-popover/95 backdrop-blur-md p-2 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 text-xs",
+                                                        class: "mv-panel-enter absolute bottom-full mb-3 left-1/2 -translate-x-1/2 z-50 w-64 rounded-2xl bg-popover/95 backdrop-blur-md p-2 shadow-sm ring-1 ring-black/5 dark:ring-white/10 text-xs",
                                                         div { class: "px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground",
                                                             "Add Database Schema"
                                                         }

@@ -761,6 +761,7 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                     if let Some((dir, gran)) = dir_gran {
                         if (state.active_page)() == state::ActivePage::Workspace
                             && (state.active_note_path)().is_some()
+                            && (state.editing_block_id)().is_none()
                         {
                             e.prevent_default();
                             let _ = dioxus::document::eval(&format!(
@@ -799,6 +800,7 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                     && (state.active_page)() == state::ActivePage::Workspace
                     && (state.active_note_path)().is_some()
                     && (state.active_doc_editable)()
+                    && (state.editing_block_id)().is_none()
                 {
                     let mut st = state;
                     spawn(async move {
@@ -916,7 +918,7 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                     class: "fixed inset-0 z-50 bg-black/45 flex items-start justify-center pt-24 p-4",
                     onclick: move |_| state.go_to_line_open.set(false),
                     div {
-                        class: "w-full max-w-xs rounded-lg border border-border bg-popover p-4 shadow-2xl space-y-3 text-xs",
+                        class: "w-full max-w-xs rounded-lg border border-border bg-popover p-4 shadow-sm space-y-3 text-xs",
                         onclick: move |e| e.stop_propagation(),
                         div { class: "font-medium text-foreground",
                             "Go to Line ({kb.get(ShortcutAction::GoToLine)})"

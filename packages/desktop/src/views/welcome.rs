@@ -193,7 +193,7 @@ pub fn WelcomeView(#[props(default = false)] is_standalone_manager: bool) -> Ele
                                         }
 
                                         if is_menu_open {
-                                            div { class: "absolute right-2 top-10 z-30 w-40 rounded-md border border-border bg-popover p-1 shadow-lg text-xs",
+                                            div { class: "absolute right-2 top-10 z-30 w-40 rounded-md border border-border bg-popover p-1 shadow-xs text-xs",
                                                 button {
                                                     r#type: "button",
                                                     class: "w-full text-left rounded px-2 py-1.5 hover:bg-accent text-foreground",
@@ -462,7 +462,7 @@ pub fn WelcomeView(#[props(default = false)] is_standalone_manager: bool) -> Ele
                                         DropdownContent {
                                             side: OverlaySide::Top,
                                             align: OverlayAlign::Start,
-                                            class: "w-full max-w-[484px] max-h-64 overflow-y-auto rounded-md border border-border bg-popover shadow-lg text-xs",
+                                            class: "w-full max-w-[484px] max-h-64 overflow-y-auto rounded-md border border-border bg-popover shadow-xs text-xs",
                                             for lang in AppLanguage::ALL {
                                                 DropdownItem {
                                                     class: "text-xs flex items-center justify-between cursor-pointer",

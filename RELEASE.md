@@ -1,6 +1,6 @@
 # Orynthia v1.0.0 Release Notes
 
-**Release Date:** 2026-12-29  
+**Release Date:** 2026-12-30  
 **Tag:** `v1.0.0`
 
 **Orynthia** is a local-first personal knowledge studio inspired by Obsidian—built from the ground up in **pure Rust** and **Dioxus 0.7** to be **faster, lighter, and more capable out of the box** than Electron-based alternatives.
@@ -14,9 +14,9 @@ Everything—notes (`.md`), infinite whiteboards (`.canvas`), and database schem
 | Capability | Orynthia (`v1.0.0`) | Obsidian |
 |---|---|---|
 | **Runtime & Memory** | **Pure Rust + Dioxus 0.7** with `flate2`-compressed coalesced undo, memoized previews, and OS heap trimming (`malloc_trim` / working-set trim) | Electron + Node.js + JavaScript runtime with higher baseline RAM |
-| **Pure-Rust Markdown Editor** | **Built-in** continuous Rust text editor (`MarkdownEditor`) with syntax highlighting, quick-insert plugin toolbar, and full Markdown plugin rendering | CodeMirror 6 (JavaScript) |
+| **Live Preview & Markdown Editor** | **Built-in** continuous Rust text editor (`MarkdownEditor`) + interactive Live Preview with multi-line selection (`Shift+Arrow`, `Shift+Click`, `Ctrl+C/X/B/I/K`, `Tab` indent), floating Mini Toolbar & searchable right-click Context Menu | CodeMirror 6 (JavaScript) |
 | **Templates Gallery** | **Built-in** visual template gallery for **Notes**, **Canvas**, and **Database** schemas with category/source filters and live native previews | Core text-only templates or community plugins |
-| **Visual Database / ERD Studio** | **Built-in** bidirectional SQL, PostgreSQL & MongoDB (Mongoose) code ↔ diagram editor + live note & canvas embeds | Not built-in (requires external tools or community plugins) |
+| **Visual Database / ERD Studio** | **Built-in** bidirectional **SQL**, **PostgreSQL** & **MongoDB (Mongoose)** code ↔ diagram editor with engine chooser, drag-to-connect ports, `1:1` / `1:N` / `M:N` relations, reversible/deletable links, `ON DELETE` / `ON UPDATE` actions, and live note/canvas embeds | Not built-in (requires external tools or community plugins) |
 | **Infinite Canvas** | **Native SVG vector studio**: Frames, Sections, Shapes, freehand paths, code blocks, **rendered Note Cards**, **live ERD Cards**, and resizable `![[Canvas#Frame]]` note embeds | Basic card/file canvas; no vector shapes, freehand paths, code blocks, or live DB ERD cards |
 | **PDF Viewer & Editor** | **Built-in** viewer with text annotations, highlights, and **drawn/typed signatures** saved directly to the PDF (`lopdf`) | Read-only PDF viewer unless paired with external editors |
 | **AI Knowledge Assistant** | **Built-in** local-RAG assistant supporting **OpenAI-Compatible**, **Gemini**, and **Anthropic** endpoints with vault/folder/note scope and citations | Requires third-party plugins |
@@ -26,32 +26,27 @@ Everything—notes (`.md`), infinite whiteboards (`.canvas`), and database schem
 
 ## What's New in v1.0.0
 
-- **Pure-Rust Continuous Markdown Editor & Plugin Toolbar**:
-  - Replaced the JS/CodeMirror layer and line-by-line editor with a native Rust continuous text editor (`MarkdownEditor`) featuring syntax highlighting, word wrap, multi-line selection, `Ctrl+B`/`Ctrl+I`, coalesced `flate2` undo snapshots, and a quick-insert toolbar for **Bold**, **Italic**, **Code**, **Heading**, **Task**, **Edit Checkbox**, **WikiLink**, **Table**, **Callout**, **Mermaid**, and **Math**.
-- **Visual Templates Gallery (`Templates` Page)**:
-  - Added a dedicated **Templates** button next to **Switch Vault** on the Home view opening a visual gallery with **Start Blank** cards, search, and category/source filters (`All`, `Notes`, `Canvas`, `Database`, `Productivity`, `Meetings`, `Projects`, `Architecture`, `Engineering`, `Learning`, `Personal`, `Vault`).
-  - Includes 39 built-in templates (19 Note, 10 Canvas, 10 Database) rendered with the app's native `MarkdownEditor`, `CanvasPreviewSurface`, and `DbSchemaPreviewSurface`—never writing files to `Templates/` until chosen.
-- **Dual Checkbox Types**:
-  - Standard Markdown task lists (`- [ ]` / `- [x]`) render proper shadcn `Checkbox` controls.
-  - Added separate **Edit/Note Checkboxes** (`- [e]` / `- [E]`) with folded-note/pencil icons and a customizable shortcut (`ctrl+shift+e`) + Command Palette command.
-- **Tags, Recent Notes & Core Plugins**:
-  - Case-insensitive tag grouping and extraction across headings, blockquotes, callouts, and tables, plus clickable `#tag` pills in notes and the Right Sidebar Properties panel.
-  - Added `×` remove buttons on **Recent Notes** items.
-  - Wired all **Settings → Core plugins** toggles (`Backlinks`, `Canvas`, `Command palette`, `Daily notes`, `File recovery`, `Quick switcher`, `Templates`) across sub-pages and workspace actions.
-- **UI & Icon System Overhaul**:
-  - Full shadcn-inspired UI component suite styled with Tailwind CSS v4 and rounded duo-tone Wave/Iconex icons.
-  - Left sidebar open by default; right sidebar closed by default.
+- **Live Preview Multi-Line Editing & Floating Context Menu**:
+  - Multi-line/block selection in Live Preview (`Shift+Arrow`, `Shift+Home/End`, `Shift+Click`, `Ctrl+A`) with `Backspace`/`Delete`, `Ctrl+C`/`Ctrl+X`, `Ctrl+Z`/`Ctrl+Y`, `Tab`/`Shift+Tab`, and inline formatting (`Ctrl+B`, `Ctrl+I`, `Ctrl+K`).
+  - Right-click Mini Formatting Toolbar (checkbox styles, table templates, inline formatting) + searchable Context Menu across Markdown, plain-text/code files, Canvas, and DB Editor.
+- **Interactive Database / ERD Studio**:
+  - Starts with an engine chooser (**SQL**, **PostgreSQL**, **MongoDB**) and blank canvas.
+  - Drag-to-connect table/column ports, `1:N` / `1:1` / `M:N` (auto junction table) relationships, reversible & deletable links, `NN` / `UQ` / `AI` toggles, `ON DELETE` / `ON UPDATE` referential actions, and automatic FK propagation on table/column renames and deletes.
+- **Pure-Rust Continuous Markdown Editor & Templates Gallery**:
+  - Syntax-highlighted `MarkdownEditor`, interactive Live Preview tables (`Default`, `Striped`, `Grid`, `Minimal`), custom checkbox variants (`[ ]`, `[x]`, `[/]`, `[e]`, `[E]`, `[!]`, `[?]`, `[*]`, `[-]`), and 39 built-in templates.
+- **Consistent SVG-Only UI & Icon System**:
+  - Full shadcn-inspired UI component suite styled with Tailwind CSS v4 and crisp SVG icons throughout the entire application.
 
 ---
 
-## Installers & Build
+## Standalone Executables & Build
 
-Automated release installers are built and published via [release-installers.yml](.github/workflows/release-installers.yml):
+Automated release executables are built for **Windows** and **Linux** only via [release-installers.yml](.github/workflows/release-installers.yml):
 
-| Platform | Package Formats |
+| Platform | Executable |
 |---|---|
-| **Windows (x64)** | `.msi` (WiX) and `.exe` (NSIS) |
-| **Linux (x64)** | `.deb`, `.rpm`, and `.AppImage` |
+| **Windows (x64)** | `orynthia-windows-x86_64.exe` |
+| **Linux (x64)** | `orynthia-linux-x86_64` |
 
 ### Publish a Release Automatically
 
@@ -62,7 +57,13 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
-Or run **Build Packages (Windows & Linux)** manually from the GitHub **Actions** tab with `publish_release: true` and `tag_name: v1.0.0`.
+Or run **Build & Publish Executables (Windows & Linux)** manually from the GitHub **Actions** tab with `publish_release: true` and `tag_name: v1.0.0`.
+
+### Build Release Executables Locally
+
+```bash
+cargo build --release -p desktop
+```
 
 ### Run from Source
 

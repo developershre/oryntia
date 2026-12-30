@@ -366,7 +366,7 @@ pub fn LeftSidebar() -> Element {
                         onclick: move |_| vault_menu_open.set(false),
                     }
                     div {
-                        class: "absolute bottom-11 left-2 w-52 rounded-lg border border-border bg-popover p-1 shadow-xl z-40 text-xs",
+                        class: "absolute bottom-11 left-2 w-52 rounded-lg border border-border bg-popover p-1 shadow-sm z-40 text-xs",
                         onclick: move |e| e.stop_propagation(),
                         if !known_vaults.is_empty() {
                             div { class: "max-h-48 overflow-y-auto space-y-0.5 pb-1 border-b border-border/60 mb-1",
@@ -576,7 +576,7 @@ pub fn LeftSidebar() -> Element {
                 rsx! {
                     div {
                         style: "position: fixed; left: {left_px}px; top: {top_px}px; max-width: {max_w}px;",
-                        class: "pointer-events-none z-50 flex items-center gap-1.5 rounded-md border border-primary/50 bg-popover/95 px-2.5 py-1 text-xs font-medium text-foreground shadow-lg backdrop-blur whitespace-nowrap overflow-hidden",
+                        class: "pointer-events-none z-50 flex items-center gap-1.5 rounded-md border border-primary/50 bg-popover/95 px-2.5 py-1 text-xs font-medium text-foreground shadow-xs backdrop-blur whitespace-nowrap overflow-hidden",
                         span { class: "min-w-0 truncate", "{label}" }
                         span { class: "min-w-0 text-[11px] text-primary truncate", "{dest_hint}" }
                     }

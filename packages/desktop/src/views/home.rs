@@ -332,7 +332,7 @@ pub fn Home() -> Element {
                                             onclick: move |_| note_menu_open.set(false),
                                         }
                                         div {
-                                            class: "absolute right-0 top-9 w-56 rounded-lg border border-border bg-popover p-1 shadow-xl z-40 text-xs text-foreground",
+                                            class: "absolute right-0 top-9 w-56 rounded-lg border border-border bg-popover p-1 shadow-sm z-40 text-xs text-foreground",
                                             onclick: move |e| e.stop_propagation(),
 
                                             // View & Find

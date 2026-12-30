@@ -508,7 +508,7 @@ pub fn PdfViewer() -> Element {
                     // Page Surface + Interactive SVG Overlay
                     div {
                         style: "width: {display_w}px; height: {display_h}px;",
-                        class: "relative shrink-0 rounded-lg border border-border bg-white shadow-2xl overflow-hidden",
+                        class: "relative shrink-0 rounded-lg border border-border bg-white shadow-sm overflow-hidden",
                         if let Some(url) = blob_url() {
                             iframe {
                                 src: "{url}#page={cur_page}&toolbar=0&navpanes=0&scrollbar=0&view=Fit",
@@ -795,7 +795,7 @@ pub fn PdfViewer() -> Element {
                         if let Some((tx, ty)) = pending_text_pos() {
                             div {
                                 style: "left: {tx * display_w}px; top: {ty * display_h}px;",
-                                class: "absolute z-30 flex items-center gap-1 rounded-lg border border-primary bg-popover p-1 shadow-xl",
+                                class: "absolute z-30 flex items-center gap-1 rounded-lg border border-primary bg-popover p-1 shadow-sm",
                                 Input {
                                     size: InputSize::Sm,
                                     variant: InputVariant::Ghost,
@@ -877,7 +877,7 @@ pub fn PdfViewer() -> Element {
                     class: "fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs",
                     onclick: move |_| sig_modal_open.set(false),
                     div {
-                        class: "w-[440px] rounded-xl border border-border bg-popover p-4 shadow-2xl space-y-3 text-xs",
+                        class: "w-[440px] rounded-xl border border-border bg-popover p-4 shadow-sm space-y-3 text-xs",
                         onclick: move |e: MouseEvent| e.stop_propagation(),
                         div { class: "flex items-center justify-between",
                             span { class: "text-sm font-semibold text-foreground", "Add Signature to Page {cur_page}" }

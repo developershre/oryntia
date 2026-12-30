@@ -38,7 +38,7 @@ pub fn AssistantView() -> Element {
     rsx! {
         div { class: "flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden bg-background",
             // Single unified header bar
-            div { class: "h-10 shrink-0 px-4 flex items-center justify-between gap-3 select-none",
+            div { class: "h-10 shrink-0 px-4 border-b border-border/60 flex items-center justify-between gap-3 select-none",
                 div { class: "flex items-center gap-2 min-w-0",
                     IconTipButton {
                         tooltip: "Back to Workspace".to_string(),

@@ -1886,9 +1886,17 @@ fn render_mini_block(kind: &BlockKind) -> Element {
                                 _ => "",
                             })
                             .collect();
-                        let prefix = if item.checked == Some(true) { "☑" } else if item.checked == Some(false) { "☐" } else { "•" };
                         rsx! {
-                            div { class: "text-[8px] text-muted-foreground truncate", "{prefix} {txt}" }
+                            div { class: "text-[8px] text-muted-foreground truncate flex items-center gap-1",
+                                if item.checked == Some(true) {
+                                    ui::icons::SquareCheckIcon { size: 8 }
+                                } else if item.checked == Some(false) {
+                                    ui::icons::SquareIcon { size: 8 }
+                                } else {
+                                    span { "•" }
+                                }
+                                span { class: "truncate", "{txt}" }
+                            }
                         }
                     }
                 }

@@ -2,6 +2,7 @@ use dioxus::prelude::*;
 use orynthia_core::editor_engine::{tokenize_visible_lines, LineIndex, TokenKind};
 
 use crate::editor::config::EditorConfig;
+use crate::editor::context_menu::EditorContextMenu;
 use crate::editor::state::{EditorMode, EditorState};
 
 /// Pure-Rust CodeMirror 6-inspired Markdown Editor:
@@ -40,6 +41,7 @@ pub fn MarkdownEditor(
     let mut scroll_left = use_signal(|| 0.0_f64);
     let mut cursor_line = use_signal(|| 1usize);
     let cursor_col = use_signal(|| 1usize);
+    let mut ctx_menu_pos = use_signal(|| Option::<(f64, f64)>::None);
 
     if last_doc_id() != doc_id || last_prop_content() != content {
         last_doc_id.set(doc_id.clone());
@@ -186,6 +188,14 @@ pub fn MarkdownEditor(
                         scroll_top.set(e.scroll_top());
                         scroll_left.set(e.scroll_left());
                     },
+                    oncontextmenu: move |e: MouseEvent| {
+                        if !read_only {
+                            e.prevent_default();
+                            e.stop_propagation();
+                            let coords = e.client_coordinates();
+                            ctx_menu_pos.set(Some((coords.x, coords.y)));
+                        }
+                    },
                     oninput: move |e| {
                         let val = e.value();
                         last_prop_content.set(val.clone());
@@ -221,6 +231,28 @@ pub fn MarkdownEditor(
                             cursor_line.set(cursor_line().saturating_sub(1).max(1));
                         }
                     },
+                }
+
+                if let Some((mx, my)) = ctx_menu_pos() {
+                    EditorContextMenu {
+                        x: mx,
+                        y: my,
+                        on_close: move |_| ctx_menu_pos.set(None),
+                        on_wrap: move |(prefix, suffix): (String, String)| {
+                            let p = serde_json::to_string(&prefix).unwrap_or_default();
+                            let s = serde_json::to_string(&suffix).unwrap_or_default();
+                            let _ = document::eval(&format!(
+                                "const el = document.querySelector('[data-note-editor=\"true\"]'); if (el) {{ el.focus(); const start = el.selectionStart ?? 0; const end = el.selectionEnd ?? 0; const sel = el.value.slice(start, end); el.setRangeText({p} + sel + {s}, start, end, 'select'); el.dispatchEvent(new Event('input', {{ bubbles: true }})); }}"
+                            ));
+                        },
+                        on_insert: move |snippet: String| {
+                            if let Ok(json_snip) = serde_json::to_string(&snippet) {
+                                let _ = document::eval(&format!(
+                                    "const el = document.querySelector('[data-note-editor=\"true\"]'); if (el) {{ el.focus(); const start = el.selectionStart ?? el.value.length; const end = el.selectionEnd ?? el.value.length; el.setRangeText({json_snip}, start, end, 'end'); el.dispatchEvent(new Event('input', {{ bubbles: true }})); }}"
+                                ));
+                            }
+                        },
+                    }
                 }
             }
         }

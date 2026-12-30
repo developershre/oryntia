@@ -1005,18 +1005,32 @@ impl WorkspaceState {
         for line in slice.split_inclusive('\n') {
             let trimmed_start = line.trim_start();
             let indent_len = line.len() - trimmed_start.len();
-            let is_edit = trimmed_start.starts_with("- [e] ")
-                || trimmed_start.starts_with("* [e] ")
-                || trimmed_start.starts_with("- [E] ")
-                || trimmed_start.starts_with("* [E] ");
+            let is_edit = (trimmed_start.starts_with("- [e]")
+                || trimmed_start.starts_with("* [e]")
+                || trimmed_start.starts_with("+ [e]")
+                || trimmed_start.starts_with("- [E]")
+                || trimmed_start.starts_with("* [E]")
+                || trimmed_start.starts_with("+ [E]")
+                || trimmed_start.starts_with("- [/]")
+                || trimmed_start.starts_with("- [!]")
+                || trimmed_start.starts_with("- [?]")
+                || trimmed_start.starts_with("- [*]")
+                || trimmed_start.starts_with("- [-]"))
+                && matches!(trimmed_start.as_bytes().get(5), None | Some(b' ' | b'\r' | b'\n'));
             if is_edit {
                 if seen == item_index {
                     new_slice.push_str(&line[..indent_len]);
                     let bullet = &trimmed_start[..2];
-                    let checked = trimmed_start.as_bytes()[3] == b'E';
+                    let marker = trimmed_start.as_bytes()[3];
+                    let next_marker = match marker {
+                        b'E' => "[e]",
+                        b'e' => "[E]",
+                        b'-' => "[ ]",
+                        _ => "[x]",
+                    };
                     new_slice.push_str(bullet);
-                    new_slice.push_str(if checked { "[e] " } else { "[E] " });
-                    new_slice.push_str(&trimmed_start[6..]);
+                    new_slice.push_str(next_marker);
+                    new_slice.push_str(&trimmed_start[5..]);
                 } else {
                     new_slice.push_str(line);
                 }
@@ -1028,6 +1042,7 @@ impl WorkspaceState {
 
         let updated = replace_block_raw(&current, start, end, &new_slice);
         if updated != current {
+            self.push_note_undo();
             self.active_note_content.set(updated);
             self.is_dirty.set(true);
         }
@@ -1306,7 +1321,7 @@ impl WorkspaceState {
         if let Some(parent) = full_path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        let mut doc = orynthia_core::db_builder::DbSchemaDocument::starter_blog();
+        let mut doc = orynthia_core::db_builder::DbSchemaDocument::default();
         doc.name = title;
         let json = doc.to_json();
         if std::fs::write(&full_path, &json).is_err() {
