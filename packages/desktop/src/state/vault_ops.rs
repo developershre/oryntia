@@ -89,7 +89,13 @@ impl WorkspaceState {
                             "Split" => EditorMode::Split,
                             _ => EditorMode::Hybrid,
                         });
-                        self.dark_mode.set(app_theme.theme != "light");
+                        let vault_theme = match app_theme.theme.to_ascii_lowercase().as_str() {
+                            "dark" => ThemeMode::Dark,
+                            "light" => ThemeMode::Light,
+                            _ => ThemeMode::System,
+                        };
+                        self.theme_mode.set(vault_theme);
+                        self.dark_mode.set(vault_theme.resolve_dark());
 
                         self.left_sidebar_open.set(ws_data.left_open);
                         self.left_sidebar_width.set(ws_data.left_width.clamp(MIN_LEFT_SIDEBAR_WIDTH, MAX_LEFT_SIDEBAR_WIDTH));

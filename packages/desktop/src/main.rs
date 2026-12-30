@@ -327,9 +327,8 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
         spawn(async move {
             while let Some(event) = rx.recv().await {
                 match event {
-                    SettingsEvent::DarkMode(dark) => {
-                        listener_state.set_dark_mode(dark);
-                        listener_state.save_vault_configs();
+                    SettingsEvent::ThemeMode(mode) => {
+                        listener_state.set_theme_mode(mode);
                     }
                     SettingsEvent::Language(lang) => listener_state.set_language(lang),
                     SettingsEvent::LeftSidebar(open) => {
@@ -1583,7 +1582,12 @@ fn execute_palette_command(id: &str, mut state: WorkspaceState, win: &DesktopCon
             state.right_sidebar_open.set(!(state.right_sidebar_open)());
         }
         "toggle_theme" => {
-            state.set_dark_mode(!(state.dark_mode)());
+            let next = !(state.dark_mode)();
+            state.set_theme_mode(if next {
+                crate::state::ThemeMode::Dark
+            } else {
+                crate::state::ThemeMode::Light
+            });
         }
         "rebuild_index" => {
             state.rebuild_database_index();

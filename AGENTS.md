@@ -1363,3 +1363,107 @@ Orynthia should eventually satisfy the following requirements:
 **Final architectural principle:**
 
 Orynthia is not a database application that happens to export Markdown. It is a Markdown-first knowledge management application with an intelligent indexing and relationship engine built around it.
+
+---
+
+# 24. Complete Platform Replication & Step-by-Step Implementation Blueprint
+
+Any agent or developer reproducing **Orynthia** on **any platform** (`packages/desktop`, `packages/web`, `packages/mobile`) **must** follow this blueprint so every platform delivers identical features, data formats, and UI polish.
+
+## 24.1 Workspace Crates & Responsibilities
+
+```text
+orynthia/
+├── crates/
+│   ├── orynthia-core/      # Platform-agnostic domain logic (no desktop/web/fs-dialog deps)
+│   │   ├── document.rs     # parse_document_blocks, BlockKind, InlineSpan, YAML frontmatter, WikiLinks
+│   │   ├── editor_engine.rs# Pure-Rust syntax highlighter, line index, visible window
+│   │   ├── canvas.rs       # CanvasDocument, CanvasNode, CanvasEdge, VectorShape, Bezier/orthogonal routing
+│   │   ├── db_builder.rs   # DbSchemaDocument, DbEngine (Sql/Postgres/MongoDb), DbTable, DbColumn,
+│   │   │                   # ReferentialAction, SQL/Mongoose DDL parser & generator
+│   │   ├── graph/          # petgraph knowledge graph builder & query model
+│   │   ├── vault/          # VaultManager, scanner, watcher
+│   │   ├── search/         # SearchEngine & query parser
+│   │   ├── pdf_editor.rs   # PDF annotations, highlights & signatures (lopdf)
+│   │   └── assistant/      # Multi-provider RAG client (OpenAI-Compatible, Gemini, Anthropic)
+│   └── orynthia-storage/   # SQLite metadata, FTS5 search index, migrations & repositories
+└── packages/
+    ├── ui/                 # Shared Dioxus 0.7 shadcn-style UI components & SVG-only icon library (`ui::icons::*`)
+    ├── desktop/            # Windows & Linux desktop frontend (Dioxus Desktop + WebView2/WebKitGTK)
+    ├── web/                # Browser/WASM frontend (Dioxus Web + IndexedDB single-vault persistence)
+    └── mobile/             # Mobile frontend (Dioxus Mobile)
+```
+
+## 24.2 Global UI & Iconography Rules (All Platforms)
+
+1. **SVG-Only Icons — Zero Emojis**: Never use emoji characters or Unicode symbol glyphs (`📋`, `💾`, `🔒`, `✎`, `★`, `☑`, etc.) anywhere in UI components. Always use `ui::icons::*` or crisp inline `<svg>` elements.
+2. **Light, Minimal Shadows**: Keep elevation subtle (`shadow-xs`, `shadow-sm`, or `ring-1 ring-border`). Avoid heavy `shadow-lg`, `shadow-xl`, or `shadow-2xl` on popovers, cards, and context menus.
+3. **Desktop Window Chrome**: Every desktop window (`main` and `Settings`) uses `.with_decorations(false)`, `.with_menu(None)`, custom titlebar with Rust SVG window controls, and `desktop_window_config` (`%LOCALAPPDATA%\Orynthia\WebView2`).
+4. **Dioxus 0.7 APIs Only**: Use `use_signal`, `use_memo`, `use_effect`, `use_context`, `#[component]`, and `rsx!`. Never use pre-0.7 `cx`, `Scope`, or `use_state`.
+
+## 24.3 Step-by-Step Page & Feature Implementation Guide
+
+### Step 1 — State & Persistence Layer
+- **Desktop (`packages/desktop/src/state/`)**: `WorkspaceState` backed by local filesystem vault + SQLite (`orynthia-storage`), with `flate2`-compressed coalesced undo/redo snapshots (`push_note_undo`, `undo_note`, `redo_note`), debounced autosave, bookmarks, recent notes, and `Keybindings`.
+- **Web (`packages/web/src/state.rs` + `db.rs`)**: `WebState` backed by browser IndexedDB (`init_web_indexeddb`, `persist_to_browser`), implementing the exact same state fields (`ActivePage`, `EditorMode`, `LeftPanel`, `RightPanel`, `TabItem`, `db_schema`, `ai_providers`, `assistant_messages`, `undo_stack`, `redo_stack`, `bookmarked_notes`, `recent_notes`) and operations (`create_untitled_note`, `create_untitled_canvas`, `create_untitled_db_schema`, `create_from_template`, `ask_assistant`, `perform_edit_action`).
+
+### Step 2 — Core Workspace Shell (`home.rs`)
+Build a 3-pane collapsible workspace:
+1. **Top Bar / Titlebar**: Tab bar (multiple open tabs + `NewTab` + special tabs for `Database Builder`, `AI Assistant`, `Templates`, `Settings`), back/forward tab navigation, left/right sidebar toggles, theme toggle (`SunIcon`/`MoonIcon`), and right-sidebar panel switchers (`Backlinks`, `Outgoing`, `Properties`, `Outline`, `AI Assistant`).
+2. **Left Sidebar** (resizable on desktop): Panel tabs (`Explorer`, `Search`, `Tags`), file/folder tree with right-click context menu (`New Note`, `New Folder`, `Rename`, `Delete`, `Bookmark`), and bottom footer buttons (`Templates`, `AI Assistant`, `About`, `Settings`).
+3. **Center Workspace**: Routes by `ActivePage`:
+   - `Workspace`: Shows active document (`DocumentView`) or `NewTab` launcher (`New Note`, `New Canvas`, `New Database`, `Database Studio`, `Templates`, `AI Assistant`, `Search Vault`, `Settings`, `Recent Notes`).
+   - `Graph`, `Canvas`, `DbBuilder`, `Assistant`, `Templates`, `Settings`.
+4. **Right Sidebar**: `Backlinks`, `Outgoing`, `Properties` (`#tags` + YAML), `Outline` (headings), and compact `AssistantChat`.
+5. **Status Bar**: Active vault/storage indicator, status notifications, line/word counts, word-wrap toggle, and editor mode switcher (`Live Preview` / `Split` / `Source`).
+
+### Step 3 — Hybrid Markdown Editor, Live Preview & Context Menu (`document_view.rs` / `document.rs` + `context_menu.rs`)
+1. **Three Modes**: `Hybrid` (Live Preview), `Split` (side-by-side Source + Preview), and `Source` (full `MarkdownEditor` / `textarea` without top formatting clutter or line numbers).
+2. **Multi-Line Selection & Editor Behavior in Live Preview**:
+   - Preview container (`data-print-note="true"`, `tabindex: 0`, `select-text`, `outline-none`) supports `Shift+ArrowUp`, `Shift+ArrowDown`, `Shift+Home`, `Shift+End`, `Shift+Click`, and `Ctrl+A` to select across multiple lines/blocks.
+   - Keyboard actions on selected lines/blocks: `Backspace`/`Delete` (deletes selected lines or mouse-dragged `window.getSelection()` range), `Ctrl+C` (copy), `Ctrl+X` (cut), `Ctrl+Z`/`Ctrl+Y` (undo/redo), `Tab`/`Shift+Tab` (indent/outdent), `Ctrl+B`/`Ctrl+I`/`Ctrl+K` (wrap bold/italic/code), `Enter` (edit focused line), `Escape` (clear selection).
+   - Transitioning from single-line edit (`InlineBlockTextarea`) at top/bottom boundary with `Shift+ArrowUp`/`Shift+ArrowDown` commits the edit and continues multi-line selection in the preview.
+   - List item `onclick` handlers check `window.getSelection()` and `Shift` modifier so mouse dragging never collapses into single-line edit.
+3. **Interactive Checkboxes & Tables in Preview**:
+   - Standard task checkboxes (`- [ ]`, `- [x]`) plus custom checkbox types: `- [e]` (Edit/Note), `- [E]` (Completed Note), `- [/]` (In Progress), `- [!]` (Important), `- [?]` (Question), `- [*]` (Starred), `- [-]` (Cancelled), all rendered with SVG icons and click-to-toggle.
+   - Interactive Markdown tables (`InteractiveTableBlock`): inline cell editing, `+ Row`, `+ Col`, `- Row`, `- Col`, and visual style switcher (`Default`, `Striped`, `Grid`, `Minimal`).
+4. **Floating Mini Toolbar & Searchable Context Menu (`EditorContextMenu`)**:
+   - Enabled on right-click across Markdown Live Preview, Split Preview, `MarkdownEditor`, and plain-text/code `textarea`s.
+   - Upper Mini Toolbar (`relative z-20 w-80`, shadow-free): `A-`/`A+` font size, **Checkbox dropdown** (all 10 checkbox varieties), **Table dropdown** (6 templates: `2x2`, `3x3`, `Comparison`, `Schedule`, `Task Tracker`, `Budget`), quick insert (`Math`, `Code`, `WikiLink`, `Callout`), inline formatting (`B`, `I`, `S`, `==`, `` ` ``), and list/rule buttons.
+   - Lower Context Menu (`relative z-10 w-80`, pinned `Search the menus` input + scrollable actions): `Undo`, `Redo`, `Cut`, `Copy`, `Paste`, `Select All`, `Find & Replace...`, `Go to Line...`, `Switch to Source/Preview Mode`, `Word Wrap`, `Save Document`. (No duplicated insert list inside the lower dropdown.)
+
+### Step 4 — Visual Database / ERD Studio (`db_builder.rs`)
+1. **Engine Chooser & Blank Start**:
+   - New `.dbschema` files and `DbSchemaDocument::default()` always start empty (`tables: []`).
+   - Opening the DB Editor immediately presents the **Database Engine Chooser** (`"Which database do you want to work with?"`) for **SQL (SQLite/MySQL)**, **PostgreSQL**, or **MongoDB (Mongoose)**, with initial structure options (`Blank Canvas`, `Blog Platform`, `E-Commerce`, `Auth & RBAC`).
+   - `adapt_schema_for_engine` converts primary keys (`id` ↔ `_id`), types (`Id` ↔ `ObjectId`), and FK `ref_column` targets when switching engines.
+2. **Table Creation & Editing**:
+   - Unique non-colliding table naming (`unique_table_name`) and collision-free grid placement (`next_free_table_pos`).
+   - Table template presets (`Blank Table`, `User / Account`, `Post / Content`, `Order / Transaction`, `Junction Table (M:N)`).
+   - Selected table cards expose inline table name, color palette, `+ Column`, `Delete Table`, and per-column controls: `PK`, `NN` (`NOT NULL`), `UQ` (`UNIQUE` / `1:1`), `AI` (`AUTO_INCREMENT` / `IDENTITY`), `FK` target, `ON DELETE` (`ReferentialAction`: `CASCADE`, `SET NULL`, `RESTRICT`, `NO ACTION`, `SET DEFAULT`), and remove column.
+   - `rename_table_in_schema`, `rename_column_in_schema`, and `delete_table_in_schema` propagate/clean up all referencing foreign keys automatically.
+3. **Draggable Network, Cardinalities & Reversible Links**:
+   - Dragging from a table header `LinkIcon` handle or column port dot draws a live dashed Bezier wire (`PendingConnection`) and connects on drop (`onmouseup`).
+   - Cardinality selector (`1:N`, `1:1`, `M:N`): `M:N` automatically generates a `<A>_<B>` junction table with indexed FKs to both tables.
+   - Midpoint action pill on every relationship line (including self-referential `src == dst` loops): toggle `1:1` ↔ `1:N`, **Reverse** connection direction (`reverse_connection_in_schema`), and **Delete** link (`delete_connection_in_schema`).
+   - Right-click `db_ctx_menu` on canvas and table cards (`Add Column`, `Duplicate`, `Delete`, `Insert Table`, `Auto Layout`, `Toggle Code Panel`, `Choose Database...`).
+   - Bidirectional SQL / PostgreSQL / Mongoose code editor with `ALTER TABLE`, `CHECK`, `AUTO_INCREMENT`/`IDENTITY`, `ON DELETE`/`ON UPDATE`, and live diagnostics.
+
+### Step 5 — Infinite Canvas (`canvas.rs`), Knowledge Graph (`graph.rs`), AI Assistant (`assistant.rs`), Templates (`templates.rs`) & Settings (`settings.rs`)
+1. **Canvas**: Pan/zoom SVG vector studio with Frames, Sections, Shapes, Freehand paths, Note Cards, ERD Cards, `![[Canvas#Frame]]` embeds, and right-click context menu.
+2. **Knowledge Graph**: Force/radial interactive SVG graph built from resolved WikiLinks with search, tag/folder filters, and click-to-open.
+3. **AI Knowledge Assistant**: Both full-page (`AssistantView` with centered `max-w-3xl` chat + empty-state setup CTA) and compact right-sidebar (`AssistantChat`), supporting vault/note/folder scope and OpenAI-Compatible, Gemini, and Anthropic providers configured in Settings -> AI Assistant.
+4. **Templates Gallery**: Visual gallery (`TemplatesView`) with `Start Blank` cards (Note, Canvas, Database), search, category/type filters, and live previews.
+5. **Settings**: Sections for `General`, `Editor`, `Appearance`, `AI Assistant` (provider list + API keys/models/base URLs), and `Vault & Storage` (plus `Keybindings` on desktop).
+
+## 24.4 Verification & Release Pipeline
+
+1. **Local Verification (Run Before Any Commit/Tag)**:
+   - `cargo check -p desktop --all-targets`
+   - `cargo check -p web --all-targets`
+   - `cargo test -p orynthia-core`
+   - `cargo test -p desktop`
+2. **GitHub Actions Release Rules (`.github/workflows/release-installers.yml`)**:
+   - Triggers on `v*-Stable` tags (and `workflow_dispatch`).
+   - `verify` job checks that the tag contains `-Stable`, matches `v<Cargo.toml [workspace.package].version>-Stable`, and does not already have a GitHub Release. If any check fails, build and release jobs are skipped.
+   - Builds **Windows** (`orynthia-windows-x86_64.exe`) and **Linux** (`.deb`, `.rpm`, `.AppImage`), and publishes the GitHub Release using `RELEASE.md` (without pushing checksum files into release notes). Keep `README.md` **Releases & Tag History** updated for each `-Stable` tag.

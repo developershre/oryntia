@@ -20,6 +20,7 @@ use super::types::*;
 /// Centralized UI, vault, and SQLite index state for the Orynthia desktop app.
 #[derive(Clone, Copy)]
 pub struct WorkspaceState {
+    pub theme_mode: Signal<crate::state::types::ThemeMode>,
     pub dark_mode: Signal<bool>,
     pub left_sidebar_open: Signal<bool>,
     pub left_sidebar_width: Signal<f64>,
@@ -147,11 +148,17 @@ impl WorkspaceState {
 
     pub fn new_with_vault(initial_vault: Option<PathBuf>) -> Self {
         let app_db = open_app_settings_db();
-        let initial_dark = app_db
+        let initial_theme = app_db
             .as_ref()
-            .and_then(|d| d.get_setting("dark_mode").ok().flatten())
-            .map(|v| v != "false")
-            .unwrap_or(true);
+            .and_then(|d| d.get_setting("theme_mode").ok().flatten())
+            .map(|v| match v.as_str() {
+                "system" | "System" => ThemeMode::System,
+                "dark" | "Dark" => ThemeMode::Dark,
+                "light" | "Light" => ThemeMode::Light,
+                _ => ThemeMode::System,
+            })
+            .unwrap_or(ThemeMode::System);
+        let initial_dark = initial_theme.resolve_dark();
         let initial_left_w = app_db
             .as_ref()
             .and_then(|d| d.get_setting("left_sidebar_width").ok().flatten())
@@ -286,6 +293,7 @@ impl WorkspaceState {
         let pending_restore = initial_vault.or_else(|| last_vault.filter(|p| p.exists()));
 
         Self {
+            theme_mode: use_signal(|| initial_theme),
             dark_mode: use_signal(|| initial_dark),
             left_sidebar_open: use_signal(|| true),
             left_sidebar_width: use_signal(|| initial_left_w),

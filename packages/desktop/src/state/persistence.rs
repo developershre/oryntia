@@ -73,10 +73,17 @@ impl WorkspaceState {
         }
     }
 
-    /// Toggle and persist dark mode.
-    pub fn set_dark_mode(&mut self, dark: bool) {
-        self.dark_mode.set(dark);
-        self.save_app_setting("dark_mode", if dark { "true" } else { "false" });
+    /// Set and persist the theme mode.
+    pub fn set_theme_mode(&mut self, mode: ThemeMode) {
+        self.theme_mode.set(mode);
+        self.dark_mode.set(mode.resolve_dark());
+        let label = match mode {
+            ThemeMode::System => "system",
+            ThemeMode::Dark => "dark",
+            ThemeMode::Light => "light",
+        };
+        self.save_app_setting("theme_mode", label);
+        self.save_vault_configs();
     }
 
     pub fn notify(&mut self, msg: impl Into<String>) {
@@ -136,10 +143,10 @@ impl WorkspaceState {
             search_limit: (self.search_limit)(),
         });
         let _ = database.save_appearance_config(VaultAppearanceConfig {
-            theme: if (self.dark_mode)() {
-                "dark".to_string()
-            } else {
-                "light".to_string()
+                    theme: match (self.theme_mode)() {
+                        ThemeMode::System => "system".to_string(),
+                        ThemeMode::Dark => "dark".to_string(),
+                        ThemeMode::Light => "light".to_string(),
             },
             show_ribbon: false,
         });

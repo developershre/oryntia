@@ -25,7 +25,7 @@ use ui::icons::{
 use crate::components::titlebar::WindowCaptionControls;
 use crate::i18n::{strings, AppLanguage};
 use crate::keybindings::{KeyBinding, KeybindingsConfig, ShortcutAction};
-use crate::state::{EditorMode, SettingsEvent, WorkspaceState};
+use crate::state::{EditorMode, SettingsEvent, ThemeMode, WorkspaceState};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SettingsSection {
@@ -98,6 +98,7 @@ impl SettingsSection {
 
 #[derive(Props, Clone)]
 pub struct SettingsWindowProps {
+    pub initial_theme_mode: ThemeMode,
     pub initial_dark: bool,
     pub initial_left_open: bool,
     pub initial_right_open: bool,
@@ -118,7 +119,8 @@ pub struct SettingsWindowProps {
 
 impl PartialEq for SettingsWindowProps {
     fn eq(&self, other: &Self) -> bool {
-        self.initial_dark == other.initial_dark
+        self.initial_theme_mode == other.initial_theme_mode
+            && self.initial_dark == other.initial_dark
             && self.initial_left_open == other.initial_left_open
             && self.initial_right_open == other.initial_right_open
             && self.initial_editor_mode == other.initial_editor_mode
@@ -158,6 +160,7 @@ pub fn open_settings_window(state: &WorkspaceState, window: &DesktopContext) {
         .unwrap_or_else(|| "Settings - Orynthia".to_string());
 
     let props = SettingsWindowProps {
+        initial_theme_mode: (state.theme_mode)(),
         initial_dark: (state.dark_mode)(),
         initial_left_open: (state.left_sidebar_open)(),
         initial_right_open: (state.right_sidebar_open)(),
@@ -195,7 +198,9 @@ pub fn open_settings_window(state: &WorkspaceState, window: &DesktopContext) {
 pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
     let mut section = use_signal(|| SettingsSection::General);
     let mut search = use_signal(String::new);
+    let mut theme_mode = use_signal(|| props.initial_theme_mode);
     let mut dark = use_signal(|| props.initial_dark);
+    let theme_label = move || theme_mode().label();
     let mut left_open = use_signal(|| props.initial_left_open);
     let mut right_open = use_signal(|| props.initial_right_open);
     let mut editor_mode = use_signal(|| props.initial_editor_mode);
@@ -334,8 +339,6 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
         .map(|v| format!("Settings — {}", v.name))
         .unwrap_or_else(|| "Settings".to_string());
 
-    let tx_dark = props.tx.clone();
-    let db_dark = props.app_db.clone();
     let tx_dark_ctx = props.tx.clone();
     let db_dark_ctx = props.app_db.clone();
     let tx_left = props.tx.clone();
@@ -607,15 +610,72 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                                         "Use dark color palette across Orynthia windows."
                                                     }
                                                 }
-                                                Switch {
-                                                    checked: dark(),
-                                                    on_checked_change: move |next: bool| {
-                                                        dark.set(next);
-                                                        if let Some(ref db) = db_dark {
-                                                            let _ = db.set_setting("dark_mode", if next { "true" } else { "false" });
+                                                Dropdown {
+                                                    DropdownTrigger {
+                                                        class: "h-8 min-w-48 rounded-md border border-background bg-background px-3 text-xs text-foreground flex items-center justify-between gap-2 hover:bg-accent/50 transition-colors cursor-pointer outline-none focus:ring-1 focus:ring-primary",
+                                                        span { "{theme_label()}" }
+                                                        ChevronDownIcon { size: 14, class: "text-muted-foreground" }
+                                                    }
+                                                    DropdownContent {
+                                                        side: OverlaySide::Bottom,
+                                                        align: OverlayAlign::End,
+                                                        class: "w-48 max-h-64 overflow-y-auto",
+                                                        for mode in [ThemeMode::System, ThemeMode::Dark, ThemeMode::Light] {
+                                                            {
+                                                                let db_m = props.app_db.clone();
+                                                                let tx_m = props.tx.clone();
+                                                                rsx! {
+                                                                    DropdownItem {
+                                                                        class: "text-xs flex items-center justify-between cursor-pointer",
+                                                                        onclick: move |_| {
+                                                                            theme_mode.set(mode);
+                                                                            dark.set(mode.resolve_dark());
+                                                                            if let Some(ref db) = db_m {
+                                                                                let val = match mode {
+                                                                                    ThemeMode::System => "system",
+                                                                                    ThemeMode::Dark => "dark",
+                                                                                    ThemeMode::Light => "light",
+                                                                                };
+                                                                                let _ = db.set_setting("theme_mode", val);
+                                                                            }
+                                                                            let _ = tx_m.send(SettingsEvent::ThemeMode(mode));
+                                                                        },
+                                                                        span { "{mode.label()}" }
+                                                                        if theme_mode() == mode {
+                                                                            CheckIcon { size: 13, class: "text-primary" }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
                                                         }
-                                                        let _ = tx_dark.send(SettingsEvent::DarkMode(next));
-                                                    },
+                                                    }
+                                                }
+                                            }
+
+                                            div { class: "px-4 py-3 flex items-center justify-between gap-4",
+                                                    div { class: "space-y-0.5",
+                                                        div { class: "text-sm font-medium", "Editor Font Size" }
+                                                        div { class: "text-xs text-muted-foreground",
+                                                            "Base text size for document preview and source editor."
+                                                        }
+                                                    }
+                                                    div { class: "flex items-center gap-1",
+                                                        for sz in [13u32, 14, 15, 16, 18] {
+                                                            { let tx_sz = props.tx.clone();
+                                                                rsx! {
+                                                                    Button {
+                                                                        variant: if font_size() == sz { ButtonVariant::Primary } else { ButtonVariant::Outline },
+                                                                        size: ButtonSize::Sm,
+                                                                        class: "h-7 px-2 text-xs",
+                                                                        onclick: move |_| {
+                                                                            font_size.set(sz);
+                                                                            let _ = tx_sz.send(SettingsEvent::EditorFontSize(sz));
+                                                                        },
+                                                                        "{sz}px"
+                                                                    }
+                                                                }
+                                                        }
+                                                    }
                                                 }
                                             }
 
@@ -1956,11 +2016,13 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                     ContextMenuItem {
                         onclick: move |_| {
                             let next = !dark();
+                            let next_mode = if next { ThemeMode::Dark } else { ThemeMode::Light };
+                            theme_mode.set(next_mode);
                             dark.set(next);
                             if let Some(ref db) = db_dark_ctx {
-                                let _ = db.set_setting("dark_mode", if next { "true" } else { "false" });
+                                let _ = db.set_setting("theme_mode", if next { "dark" } else { "light" });
                             }
-                            let _ = tx_dark_ctx.send(SettingsEvent::DarkMode(next));
+                            let _ = tx_dark_ctx.send(SettingsEvent::ThemeMode(next_mode));
                         },
                         if dark() { "Switch to Light Theme" } else { "Switch to Dark Theme" }
                     }
