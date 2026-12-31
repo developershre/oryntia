@@ -5,7 +5,7 @@ use orynthia_core::AiProviderConfig;
 use crate::i18n::AppLanguage;
 use crate::keybindings::KeybindingsConfig;
 
-pub const MIN_LEFT_SIDEBAR_WIDTH: f64 = 180.0;
+pub const MIN_LEFT_SIDEBAR_WIDTH: f64 = 240.0;
 pub const MAX_LEFT_SIDEBAR_WIDTH: f64 = 420.0;
 pub const DEFAULT_LEFT_SIDEBAR_WIDTH: f64 = 256.0;
 pub const DEFAULT_RIGHT_SIDEBAR_WIDTH: f64 = 264.0;

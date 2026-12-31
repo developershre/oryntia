@@ -1,3 +1,6 @@
+mod script;
+
+use self::script::GRAPH_CANVAS_SCRIPT;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 
@@ -57,13 +60,7 @@ enum GraphDisplayMode {
     List,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum GraphScope {
-    Local,
-    Global,
-}
-
-/// Interactive Obsidian-style Knowledge Graph (Local & Global) with floating Filters/Display/Forces panel.
+/// Interactive Obsidian-style Local Knowledge Graph with floating Filters/Display/Forces panel.
 #[component]
 pub fn GraphView(#[props(default = false)] split_mode: bool) -> Element {
     let mut state = use_context::<WorkspaceState>();
@@ -71,13 +68,6 @@ pub fn GraphView(#[props(default = false)] split_mode: bool) -> Element {
         .map(|p| p.to_string_lossy().replace('\\', "/"));
 
     let mut display_mode = use_signal(|| GraphDisplayMode::Canvas);
-    let mut scope = use_signal(|| {
-        if active_path_str.is_some() {
-            GraphScope::Local
-        } else {
-            GraphScope::Global
-        }
-    });
 
     // Floating settings panel state (Obsidian style)
     let mut panel_open = use_signal(|| false);
@@ -110,13 +100,7 @@ pub fn GraphView(#[props(default = false)] split_mode: bool) -> Element {
         None => (Vec::new(), Vec::new()),
     };
 
-    let effective_scope = if active_path_str.is_some() {
-        scope()
-    } else {
-        GraphScope::Global
-    };
-
-    // Build filtered node & edge sets (Local BFS or Global)
+    // Build filtered node & edge sets for the Local Graph around the active note
     let q_lower = filter_query().trim().to_ascii_lowercase();
     let include_attachments = show_attachments();
     let include_orphans = show_orphans();
@@ -137,33 +121,29 @@ pub fn GraphView(#[props(default = false)] split_mode: bool) -> Element {
     }
 
     let mut depth_map: HashMap<String, usize> = HashMap::new();
-    let allowed_ids: HashSet<String> = if effective_scope == GraphScope::Local {
-        if let Some(ref center_id) = active_path_str {
-            let mut visited = HashSet::new();
-            let mut queue = VecDeque::new();
-            visited.insert(center_id.clone());
-            depth_map.insert(center_id.clone(), 0);
-            queue.push_back((center_id.clone(), 0usize));
-            let max_depth = local_depth();
-            while let Some((curr, d)) = queue.pop_front() {
-                if d >= max_depth {
-                    continue;
-                }
-                if let Some(neighbors) = adj.get(&curr) {
-                    for nb in neighbors {
-                        if visited.insert(nb.clone()) {
-                            depth_map.insert(nb.clone(), d + 1);
-                            queue.push_back((nb.clone(), d + 1));
-                        }
+    let allowed_ids: HashSet<String> = if let Some(ref center_id) = active_path_str {
+        let mut visited = HashSet::new();
+        let mut queue = VecDeque::new();
+        visited.insert(center_id.clone());
+        depth_map.insert(center_id.clone(), 0);
+        queue.push_back((center_id.clone(), 0usize));
+        let max_depth = local_depth();
+        while let Some((curr, d)) = queue.pop_front() {
+            if d >= max_depth {
+                continue;
+            }
+            if let Some(neighbors) = adj.get(&curr) {
+                for nb in neighbors {
+                    if visited.insert(nb.clone()) {
+                        depth_map.insert(nb.clone(), d + 1);
+                        queue.push_back((nb.clone(), d + 1));
                     }
                 }
             }
-            visited
-        } else {
-            note_by_id.keys().cloned().collect()
         }
+        visited
     } else {
-        note_by_id.keys().cloned().collect()
+        HashSet::new()
     };
 
     let is_attachment_kind = |kind: &str| {
@@ -195,8 +175,7 @@ pub fn GraphView(#[props(default = false)] split_mode: bool) -> Element {
         .filter_map(|e| {
             let s = e.source_path.to_string_lossy().replace('\\', "/");
             let t = e.target_path.to_string_lossy().replace('\\', "/");
-            let keep_main = effective_scope != GraphScope::Local
-                || depth_map.get(&s) != depth_map.get(&t);
+            let keep_main = depth_map.get(&s) != depth_map.get(&t);
             if candidate_ids.contains(&s) && candidate_ids.contains(&t) && keep_main {
                 Some((s, t))
             } else {
@@ -228,14 +207,13 @@ pub fn GraphView(#[props(default = false)] split_mode: bool) -> Element {
         .and_then(|id| note_by_id.get(id))
         .map(|n| n.title.clone());
 
-    let header_title = match (effective_scope, center_title) {
-        (GraphScope::Local, Some(t)) => format!("Graph of {t}"),
-        _ => "Knowledge Graph".to_string(),
+    let header_title = match center_title {
+        Some(t) => format!("Graph of {t}"),
+        None => "Local Graph".to_string(),
     };
 
     let payload_json_preview = (
         active_path_str.clone(),
-        effective_scope,
         display_mode(),
         filter_query(),
         show_attachments(),
@@ -261,10 +239,8 @@ pub fn GraphView(#[props(default = false)] split_mode: bool) -> Element {
         }
         let active_p = (state.active_note_path)()
             .map(|p| p.to_string_lossy().replace('\\', "/"));
-        let eff_scope = if active_p.is_some() {
-            scope()
-        } else {
-            GraphScope::Global
+        let Some(ref cid) = active_p else {
+            return;
         };
         let db_val = (state.db)();
         let (notes_list, edges_list) = match db_val {
@@ -297,32 +273,26 @@ pub fn GraphView(#[props(default = false)] split_mode: bool) -> Element {
         }
 
         let mut d_map: HashMap<String, usize> = HashMap::new();
-        let allowed: HashSet<String> = if eff_scope == GraphScope::Local {
-            if let Some(ref cid) = active_p {
-                let mut vis = HashSet::new();
-                let mut q = VecDeque::new();
-                vis.insert(cid.clone());
-                d_map.insert(cid.clone(), 0);
-                q.push_back((cid.clone(), 0usize));
-                while let Some((curr, d)) = q.pop_front() {
-                    if d >= depth_lim {
-                        continue;
-                    }
-                    if let Some(nbs) = adj_map.get(&curr) {
-                        for nb in nbs {
-                            if vis.insert(nb.clone()) {
-                                d_map.insert(nb.clone(), d + 1);
-                                q.push_back((nb.clone(), d + 1));
-                            }
+        let allowed: HashSet<String> = {
+            let mut vis = HashSet::new();
+            let mut q = VecDeque::new();
+            vis.insert(cid.clone());
+            d_map.insert(cid.clone(), 0);
+            q.push_back((cid.clone(), 0usize));
+            while let Some((curr, d)) = q.pop_front() {
+                if d >= depth_lim {
+                    continue;
+                }
+                if let Some(nbs) = adj_map.get(&curr) {
+                    for nb in nbs {
+                        if vis.insert(nb.clone()) {
+                            d_map.insert(nb.clone(), d + 1);
+                            q.push_back((nb.clone(), d + 1));
                         }
                     }
                 }
-                vis
-            } else {
-                by_id.keys().cloned().collect()
             }
-        } else {
-            by_id.keys().cloned().collect()
+            vis
         };
 
         let mut cands: HashSet<String> = allowed
@@ -349,8 +319,7 @@ pub fn GraphView(#[props(default = false)] split_mode: bool) -> Element {
             .filter_map(|e| {
                 let s = e.source_path.to_string_lossy().replace('\\', "/");
                 let t = e.target_path.to_string_lossy().replace('\\', "/");
-                let keep_main = eff_scope != GraphScope::Local
-                    || d_map.get(&s) != d_map.get(&t);
+                let keep_main = d_map.get(&s) != d_map.get(&t);
                 if cands.contains(&s) && cands.contains(&t) && keep_main {
                     Some((s, t))
                 } else {
@@ -406,7 +375,7 @@ pub fn GraphView(#[props(default = false)] split_mode: bool) -> Element {
                 center_force: center_force(),
                 repel_force: repel_force(),
                 link_distance: link_distance(),
-                is_local: eff_scope == GraphScope::Local,
+                is_local: true,
             },
         };
         let Ok(json) = serde_json::to_string(&payload) else {
@@ -437,27 +406,12 @@ pub fn GraphView(#[props(default = false)] split_mode: bool) -> Element {
                 }
                 div { class: "flex items-center gap-1 shrink-0",
                     if (state.vault)().is_some() {
-                        if active_path_str.is_some() {
-                            Button {
-                                variant: if effective_scope == GraphScope::Local { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
-                                size: ButtonSize::Sm,
-                                class: "h-6 px-2 text-xs",
-                                onclick: move |_| {
-                                    scope.set(GraphScope::Local);
-                                    display_mode.set(GraphDisplayMode::Canvas);
-                                },
-                                "Local"
-                            }
-                        }
                         Button {
-                            variant: if effective_scope == GraphScope::Global && display_mode() == GraphDisplayMode::Canvas { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                            variant: if display_mode() == GraphDisplayMode::Canvas { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
                             size: ButtonSize::Sm,
                             class: "h-6 px-2 text-xs",
-                            onclick: move |_| {
-                                scope.set(GraphScope::Global);
-                                display_mode.set(GraphDisplayMode::Canvas);
-                            },
-                            "Global"
+                            onclick: move |_| display_mode.set(GraphDisplayMode::Canvas),
+                            "Graph"
                         }
                         Button {
                             variant: if display_mode() == GraphDisplayMode::List { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
@@ -517,6 +471,16 @@ pub fn GraphView(#[props(default = false)] split_mode: bool) -> Element {
                             onclick: move |_| state.open_vault_dialog(),
                             FolderOpenIcon { size: 14 }
                             "Open Vault"
+                        }
+                    }
+                }
+            } else if active_path_str.is_none() {
+                div { class: "flex-1 flex items-center justify-center p-6",
+                    div { class: "w-full max-w-xs flex flex-col items-center text-center gap-2",
+                        NetworkIcon { size: 26, class: "text-primary/80" }
+                        p { class: "text-sm font-medium text-foreground", "No Note Selected" }
+                        p { class: "text-xs text-muted-foreground",
+                            "Open a note to inspect its local knowledge graph."
                         }
                     }
                 }
@@ -581,24 +545,22 @@ pub fn GraphView(#[props(default = false)] split_mode: bool) -> Element {
                                                 class: "h-7 px-2 text-xs",
                                                 on_value_change: move |v| filter_query.set(v),
                                             }
-                                            if effective_scope == GraphScope::Local {
-                                                div { class: "flex items-center justify-between text-muted-foreground",
-                                                    span { "Depth" }
-                                                    div { class: "flex items-center gap-1",
-                                                        Button {
-                                                            variant: if local_depth() == 1 { ButtonVariant::Primary } else { ButtonVariant::Secondary },
-                                                            size: ButtonSize::Xs,
-                                                            class: "h-6 px-2 text-[11px]",
-                                                            onclick: move |_| local_depth.set(1),
-                                                            "1"
-                                                        }
-                                                        Button {
-                                                            variant: if local_depth() == 2 { ButtonVariant::Primary } else { ButtonVariant::Secondary },
-                                                            size: ButtonSize::Xs,
-                                                            class: "h-6 px-2 text-[11px]",
-                                                            onclick: move |_| local_depth.set(2),
-                                                            "2"
-                                                        }
+                                            div { class: "flex items-center justify-between text-muted-foreground",
+                                                span { "Depth" }
+                                                div { class: "flex items-center gap-1",
+                                                    Button {
+                                                        variant: if local_depth() == 1 { ButtonVariant::Primary } else { ButtonVariant::Secondary },
+                                                        size: ButtonSize::Xs,
+                                                        class: "h-6 px-2 text-[11px]",
+                                                        onclick: move |_| local_depth.set(1),
+                                                        "1"
+                                                    }
+                                                    Button {
+                                                        variant: if local_depth() == 2 { ButtonVariant::Primary } else { ButtonVariant::Secondary },
+                                                        size: ButtonSize::Xs,
+                                                        class: "h-6 px-2 text-[11px]",
+                                                        onclick: move |_| local_depth.set(2),
+                                                        "2"
                                                     }
                                                 }
                                             }
@@ -820,281 +782,3 @@ pub fn GraphView(#[props(default = false)] split_mode: bool) -> Element {
     }
 }
 
-const GRAPH_CANVAS_SCRIPT: &str = r##"
-if (window.__orynthiaGraphCleanup) {
-    window.__orynthiaGraphCleanup();
-    window.__orynthiaGraphCleanup = null;
-}
-const raw = await dioxus.recv();
-const data = JSON.parse(raw);
-const canvas = document.getElementById("orynthia-graph-canvas");
-if (!canvas) return;
-const ctx = canvas.getContext("2d", { desynchronized: !!data.gpu, alpha: true });
-if (!ctx) return;
-
-const cfg = data.settings || {};
-const dpr = window.devicePixelRatio || 1;
-const resize = () => {
-    const rect = canvas.getBoundingClientRect();
-    canvas.width = Math.max(1, Math.floor(rect.width * dpr));
-    canvas.height = Math.max(1, Math.floor(rect.height * dpr));
-    wake();
-};
-
-const nonCenter = data.nodes.filter(n => !n.is_center);
-let nonCenterIdx = 0;
-const nodes = data.nodes.map((n) => {
-    if (n.is_center && cfg.is_local) {
-        return { ...n, x: 0, y: 0, vx: 0, vy: 0 };
-    }
-    const count = Math.max(1, nonCenter.length);
-    const angle = (nonCenterIdx++ / count) * Math.PI * 2 - Math.PI / 2;
-    const radius = cfg.is_local ? (cfg.link_distance || 145) : Math.min(220, 50 + count * 6);
-    return { ...n, x: Math.cos(angle) * radius, y: Math.sin(angle) * radius, vx: 0, vy: 0 };
-});
-const byId = new Map(nodes.map(n => [n.id, n]));
-const edges = data.edges.map(e => ({ s: byId.get(e.source), t: byId.get(e.target) })).filter(e => e.s && e.t);
-
-const neighbors = new Map(nodes.map(n => [n.id, new Set()]));
-for (const e of edges) {
-    neighbors.get(e.s.id)?.add(e.t.id);
-    neighbors.get(e.t.id)?.add(e.s.id);
-}
-
-let camX = 0, camY = 0, zoom = 1;
-const initRect = canvas.getBoundingClientRect();
-if (initRect.width > 0 && initRect.height > 0 && nodes.length > 1) {
-    const maxR = nodes.reduce((m, n) => Math.max(m, Math.hypot(n.x, n.y)), 120);
-    const minDim = Math.min(initRect.width, initRect.height);
-    zoom = Math.max(0.45, Math.min(1.15, (minDim * 0.38) / maxR));
-}
-let dragging = false, draggedNode = null, moved = false, dragX = 0, dragY = 0;
-let hovered = null;
-let settledFrames = 0;
-let frameId = 0;
-
-function wake() {
-    settledFrames = 0;
-    if (!frameId) {
-        frameId = requestAnimationFrame(tick);
-    }
-}
-
-const ro = new ResizeObserver(resize);
-ro.observe(canvas);
-resize();
-
-const screenToWorld = (sx, sy) => {
-    const rect = canvas.getBoundingClientRect();
-    return {
-        x: (sx - rect.width / 2 - camX) / zoom,
-        y: (sy - rect.height / 2 - camY) / zoom,
-    };
-};
-
-const onMouseDown = (e) => {
-    const rect = canvas.getBoundingClientRect();
-    const w = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
-    const hitR = ((cfg.node_size || 6) + 7) / zoom;
-    draggedNode = nodes.find(n => Math.hypot(n.x - w.x, n.y - w.y) <= hitR) || null;
-    dragging = true; moved = false;
-    dragX = e.clientX; dragY = e.clientY;
-    canvas.style.cursor = "grabbing";
-    wake();
-};
-const onMouseMove = (e) => {
-    const rect = canvas.getBoundingClientRect();
-    const w = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
-    if (dragging) {
-        const dx = e.clientX - dragX;
-        const dy = e.clientY - dragY;
-        if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved = true;
-        if (draggedNode) {
-            draggedNode.x = w.x;
-            draggedNode.y = w.y;
-            draggedNode.vx = 0;
-            draggedNode.vy = 0;
-        } else {
-            camX += dx; camY += dy;
-        }
-        dragX = e.clientX; dragY = e.clientY;
-        wake();
-        return;
-    }
-    const prev = hovered;
-    const hitR = ((cfg.node_size || 6) + 7) / zoom;
-    hovered = nodes.find(n => Math.hypot(n.x - w.x, n.y - w.y) <= hitR) || null;
-    canvas.style.cursor = hovered ? "pointer" : "grab";
-    if (hovered !== prev) wake();
-};
-const onMouseUp = () => {
-    dragging = false;
-    draggedNode = null;
-    canvas.style.cursor = hovered ? "pointer" : "grab";
-};
-const onClick = () => {
-    if (!moved && hovered) {
-        dioxus.send(hovered.path);
-    }
-};
-const onWheel = (e) => {
-    e.preventDefault();
-    const rect = canvas.getBoundingClientRect();
-    const mx = e.clientX - rect.left - rect.width / 2;
-    const my = e.clientY - rect.top - rect.height / 2;
-    const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
-    const nextZoom = zoom * factor;
-    if (nextZoom > 1e-6 && nextZoom < 1e6) {
-        const ratio = nextZoom / zoom;
-        camX = mx - (mx - camX) * ratio;
-        camY = my - (my - camY) * ratio;
-        zoom = nextZoom;
-    }
-    wake();
-};
-
-canvas.addEventListener("mousedown", onMouseDown);
-window.addEventListener("mousemove", onMouseMove);
-window.addEventListener("mouseup", onMouseUp);
-canvas.addEventListener("click", onClick);
-canvas.addEventListener("wheel", onWheel, { passive: false });
-
-window.__orynthiaGraphCleanup = () => {
-    if (frameId) cancelAnimationFrame(frameId);
-    frameId = 0;
-    ro.disconnect();
-    canvas.removeEventListener("mousedown", onMouseDown);
-    window.removeEventListener("mousemove", onMouseMove);
-    window.removeEventListener("mouseup", onMouseUp);
-    canvas.removeEventListener("click", onClick);
-    canvas.removeEventListener("wheel", onWheel);
-};
-
-const accent = data.dark ? "#8b5cf6" : "#7c5cff";
-const nodeFill = data.dark ? "#a1a1aa" : "#52525b";
-const dimNodeFill = data.dark ? "rgba(161,161,170,0.22)" : "rgba(82,82,91,0.22)";
-const edgeColor = data.dark ? "rgba(161,161,170,0.24)" : "rgba(82,82,91,0.22)";
-const dimEdgeColor = data.dark ? "rgba(161,161,170,0.07)" : "rgba(82,82,91,0.07)";
-const labelColor = data.dark ? "#e4e4e7" : "#18181b";
-const dimLabelColor = data.dark ? "rgba(228,228,231,0.28)" : "rgba(24,24,27,0.28)";
-
-const repel = cfg.repel_force || 950;
-const linkDist = cfg.link_distance || 145;
-const centerF = cfg.center_force || 0.002;
-const baseR = cfg.node_size || 6;
-const edgeW = cfg.link_thickness || 1.0;
-
-function tick() {
-    frameId = 0;
-    if (!canvas.isConnected) {
-        ro.disconnect();
-        return;
-    }
-
-    let energy = 0;
-    for (let i = 0; i < nodes.length; i++) {
-        const a = nodes[i];
-        if (a.is_center && cfg.is_local) {
-            a.x = 0; a.y = 0; a.vx = 0; a.vy = 0;
-            continue;
-        }
-        a.vx += -a.x * centerF;
-        a.vy += -a.y * centerF;
-        for (let j = i + 1; j < nodes.length; j++) {
-            const b = nodes[j];
-            const dx = a.x - b.x, dy = a.y - b.y;
-            const d2 = dx * dx + dy * dy + 1;
-            const f = repel / d2;
-            a.vx += dx * f; a.vy += dy * f;
-            if (!(b.is_center && cfg.is_local)) {
-                b.vx -= dx * f; b.vy -= dy * f;
-            }
-        }
-    }
-    for (const e of edges) {
-        const dx = e.t.x - e.s.x, dy = e.t.y - e.s.y;
-        const d = Math.hypot(dx, dy) || 1;
-        const f = (d - linkDist) * 0.02;
-        const fx = (dx / d) * f, fy = (dy / d) * f;
-        if (!(e.s.is_center && cfg.is_local)) { e.s.vx += fx; e.s.vy += fy; }
-        if (!(e.t.is_center && cfg.is_local)) { e.t.vx -= fx; e.t.vy -= fy; }
-    }
-    for (const n of nodes) {
-        if (n === draggedNode) { n.vx = 0; n.vy = 0; continue; }
-        n.vx *= 0.82; n.vy *= 0.82;
-        n.x += n.vx; n.y += n.vy;
-        energy += Math.abs(n.vx) + Math.abs(n.vy);
-    }
-
-    const w = canvas.width / dpr;
-    const h = canvas.height / dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    ctx.translate(w / 2 + camX, h / 2 + camY);
-    ctx.scale(zoom, zoom);
-
-    ctx.lineWidth = edgeW / zoom;
-    for (const e of edges) {
-        const isHi = hovered && (e.s === hovered || e.t === hovered);
-        ctx.strokeStyle = hovered ? (isHi ? accent : dimEdgeColor) : edgeColor;
-        ctx.beginPath();
-        ctx.moveTo(e.s.x, e.s.y);
-        ctx.lineTo(e.t.x, e.t.y);
-        ctx.stroke();
-
-        if (cfg.arrows) {
-            const dx = e.t.x - e.s.x, dy = e.t.y - e.s.y;
-            const len = Math.hypot(dx, dy) || 1;
-            const ux = dx / len, uy = dy / len;
-            const rT = e.t.is_center ? baseR * 1.65 : baseR;
-            const ax = e.t.x - ux * (rT + 3);
-            const ay = e.t.y - uy * (rT + 3);
-            const arrowLen = 6 / zoom;
-            ctx.beginPath();
-            ctx.moveTo(ax, ay);
-            ctx.lineTo(ax - ux * arrowLen - uy * arrowLen * 0.5, ay - uy * arrowLen + ux * arrowLen * 0.5);
-            ctx.moveTo(ax, ay);
-            ctx.lineTo(ax - ux * arrowLen + uy * arrowLen * 0.5, ay - uy * arrowLen - ux * arrowLen * 0.5);
-            ctx.stroke();
-        }
-    }
-
-    const showLabels = cfg.show_labels !== false && zoom > 0.08;
-    const fontPx = Math.max(2, Math.min(48, 11 / Math.sqrt(zoom))).toFixed(2);
-    ctx.font = `${fontPx}px Segoe UI, sans-serif`;
-    ctx.textAlign = "center";
-    for (const n of nodes) {
-        const isHover = n === hovered;
-        const isNb = hovered && neighbors.get(hovered.id)?.has(n.id);
-        const r = n.is_center ? baseR * 1.65 : (isHover ? baseR * 1.25 : baseR);
-        if (n.is_center) {
-            ctx.fillStyle = data.dark ? "rgba(139, 92, 246, 0.22)" : "rgba(124, 92, 255, 0.16)";
-            ctx.beginPath();
-            ctx.arc(n.x, n.y, r * 1.75, 0, Math.PI * 2);
-            ctx.fill();
-        }
-        ctx.fillStyle = (n.is_center || isHover)
-            ? accent
-            : (hovered ? (isNb ? nodeFill : dimNodeFill) : nodeFill);
-        ctx.beginPath();
-        ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
-        ctx.fill();
-
-        if (showLabels) {
-            ctx.fillStyle = isHover
-                ? accent
-                : (hovered ? (isNb ? labelColor : dimLabelColor) : labelColor);
-            ctx.fillText(n.title, n.x, n.y + r + 13);
-        }
-    }
-
-    if (energy > 0.05 || dragging) {
-        settledFrames = 0;
-        frameId = requestAnimationFrame(tick);
-    } else if (settledFrames < 10) {
-        settledFrames++;
-        frameId = requestAnimationFrame(tick);
-    }
-}
-wake();
-"##;

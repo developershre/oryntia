@@ -1,8 +1,12 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use dioxus::html::geometry::WheelDelta;
 use dioxus::prelude::*;
 use orynthia_core::{
-    apply_pdf_annotations, get_pdf_page_sizes, PdfAnnotation, PdfAnnotationKind, VaultManager,
+    apply_pdf_annotations, delete_pdf_page, get_pdf_summary_from_path,
+    read_pdf_pages_window_from_path, rotate_pdf_page, search_pdf_in_path, PdfAnnotation,
+    PdfAnnotationKind, PdfDocumentSummary, PdfPageContent, VaultManager,
 };
 use ui::components::ui::badge::{Badge, BadgeVariant};
 use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};
@@ -10,8 +14,8 @@ use ui::components::ui::input::{Input, InputSize, InputVariant};
 use ui::components::ui::separator::{Separator, SeparatorOrientation};
 use ui::components::ui::tabs::{Tabs, TabsContent, TabsList, TabsTrigger};
 use ui::icons::{
-    ArrowLeftIcon, ArrowRightIcon, CloseIcon, CursorIcon, PencilIcon, SaveIcon, TrashIcon,
-    TypeIcon,
+    ArrowLeftIcon, ArrowRightIcon, CloseIcon, CursorIcon, PencilIcon, RefreshIcon, SaveIcon,
+    SearchIcon, TrashIcon, TypeIcon, ZoomInIcon, ZoomOutIcon,
 };
 
 use crate::state::WorkspaceState;
@@ -28,6 +32,7 @@ enum PdfTool {
     Select,
     Text,
     Highlight,
+    Whiteout,
     Draw,
 }
 
@@ -39,10 +44,17 @@ enum PdfDrag {
         last_norm: (f32, f32),
     },
     Highlighting {
+        page: u32,
+        start: (f32, f32),
+        curr: (f32, f32),
+    },
+    Whiteout {
+        page: u32,
         start: (f32, f32),
         curr: (f32, f32),
     },
     Drawing {
+        page: u32,
         points: Vec<(f32, f32)>,
     },
 }
@@ -55,30 +67,6 @@ fn next_ann_id() -> String {
     format!("ann-{nanos:x}")
 }
 
-fn encode_base64(bytes: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
-        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
-        let triple = (b0 << 16) | (b1 << 8) | b2;
-        out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
-        out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
-        out.push(if chunk.len() > 1 {
-            TABLE[((triple >> 6) & 0x3f) as usize] as char
-        } else {
-            '='
-        });
-        out.push(if chunk.len() > 2 {
-            TABLE[(triple & 0x3f) as usize] as char
-        } else {
-            '='
-        });
-    }
-    out
-}
-
 fn rgb_to_css(c: (f32, f32, f32)) -> String {
     let r = (c.0 * 255.0).round() as u8;
     let g = (c.1 * 255.0).round() as u8;
@@ -86,54 +74,83 @@ fn rgb_to_css(c: (f32, f32, f32)) -> String {
     format!("rgb({r},{g},{b})")
 }
 
-fn refresh_blob_url(bytes: Vec<u8>, mut blob_url: Signal<Option<String>>, mut load_error: Signal<Option<String>>) {
-    let b64 = encode_base64(&bytes);
-    spawn(async move {
-        let mut eval = document::eval(
-            r#"
-            const b64 = await dioxus.recv();
-            try {
-                if (window.__orynthiaPdfUrl) {
-                    URL.revokeObjectURL(window.__orynthiaPdfUrl);
-                }
-                const bin = atob(b64);
-                const arr = new Uint8Array(bin.length);
-                for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-                const blob = new Blob([arr], { type: 'application/pdf' });
-                const url = URL.createObjectURL(blob);
-                window.__orynthiaPdfUrl = url;
-                dioxus.send(url);
-            } catch (_) {
-                dioxus.send('');
-            }
-            "#,
-        );
-        let _ = eval.send(b64);
-        if let Ok(url) = eval.recv::<String>().await {
-            if !url.is_empty() {
-                blob_url.set(Some(url));
-            } else {
-                load_error.set(Some("Could not create PDF preview URL.".into()));
-            }
-        }
-    });
+fn scroll_to_pdf_page(page: u32) {
+    let js = format!(
+        "document.getElementById('pdf-page-{page}')?.scrollIntoView({{ behavior: 'smooth', block: 'start' }});"
+    );
+    let _ = document::eval(&js);
 }
 
-/// Interactive PDF Reader, Editor (Text, Highlights, Freehand, Signature), and Text Extractor.
+const PDF_SCROLL_SYNC_SCRIPT: &str = r#"
+const container = document.getElementById('orynthia-pdf-scroll');
+if (!container) return;
+if (window.__orynthiaPdfScrollCleanup) {
+    window.__orynthiaPdfScrollCleanup();
+}
+let raf = 0;
+let lastSent = 0;
+const detectVisiblePage = () => {
+    raf = 0;
+    const rect = container.getBoundingClientRect();
+    const midY = rect.top + rect.height * 0.35;
+    const pages = container.querySelectorAll('[data-pdf-page]');
+    let bestPage = 1;
+    let bestDist = Infinity;
+    for (const el of pages) {
+        const r = el.getBoundingClientRect();
+        if (r.top <= midY && r.bottom >= midY) {
+            bestPage = parseInt(el.getAttribute('data-pdf-page') || '1', 10) || 1;
+            bestDist = 0;
+            break;
+        }
+        const center = (r.top + r.bottom) * 0.5;
+        const dist = Math.abs(center - midY);
+        if (dist < bestDist) {
+            bestDist = dist;
+            bestPage = parseInt(el.getAttribute('data-pdf-page') || '1', 10) || 1;
+        }
+    }
+    if (bestPage !== lastSent) {
+        lastSent = bestPage;
+        dioxus.send(bestPage);
+    }
+};
+const onScroll = () => {
+    if (!raf) raf = requestAnimationFrame(detectVisiblePage);
+};
+container.addEventListener('scroll', onScroll, { passive: true });
+window.__orynthiaPdfScrollCleanup = () => {
+    if (raf) cancelAnimationFrame(raf);
+    container.removeEventListener('scroll', onScroll);
+};
+"#;
+
+/// Native low-memory continuous-scroll Orynthia PDF Reader, Editor (Text, Highlights, Whiteout, Freehand, Signature), and Text Extractor.
+/// Renders all pages stacked vertically in a scrollable view while caching only a small sliding window of pages in RAM.
 #[component]
 pub fn PdfViewer() -> Element {
-    let state = use_context::<WorkspaceState>();
+    let mut state = use_context::<WorkspaceState>();
     let vault = (state.vault)();
     let rel_path = (state.active_note_path)();
 
     let mut mode = use_signal(|| PdfDisplayMode::Reader);
     let mut loaded_key = use_signal(|| Option::<PathBuf>::None);
-    let mut pdf_bytes = use_signal(Vec::<u8>::new);
-    let mut page_sizes = use_signal(|| vec![(612.0_f32, 792.0_f32)]);
+    let mut loaded_window_key = use_signal(|| Option::<(PathBuf, u32, u32)>::None);
+    let mut doc_summary = use_signal(|| PdfDocumentSummary {
+        title: None,
+        author: None,
+        page_sizes: vec![(612.0_f32, 792.0_f32)],
+    });
+    let mut page_cache = use_signal(BTreeMap::<u32, PdfPageContent>::new);
     let mut current_page = use_signal(|| 1_u32);
-    let mut blob_url = use_signal(|| Option::<String>::None);
+    let mut zoom = use_signal(|| 1.0_f32);
     let mut extracted_text = use_signal(|| Option::<String>::None);
     let mut load_error = use_signal(|| Option::<String>::None);
+
+    // Search state
+    let mut search_open = use_signal(|| false);
+    let mut search_query = use_signal(String::new);
+    let mut search_hits = use_signal(Vec::<(u32, String)>::new);
 
     // Editor state
     let mut tool = use_signal(|| PdfTool::Select);
@@ -144,8 +161,8 @@ pub fn PdfViewer() -> Element {
     let mut selected_ann = use_signal(|| Option::<String>::None);
     let mut drag = use_signal(|| PdfDrag::None);
 
-    // Inline text placement
-    let mut pending_text_pos = use_signal(|| Option::<(f32, f32)>::None);
+    // Inline text placement `(page_num, norm_x, norm_y)`
+    let mut pending_text_pos = use_signal(|| Option::<(u32, f32, f32)>::None);
     let mut pending_text_val = use_signal(String::new);
 
     // Signature pad modal state
@@ -156,30 +173,105 @@ pub fn PdfViewer() -> Element {
     let mut sig_typed = use_signal(String::new);
     let mut sig_tab = use_signal(|| "draw".to_string());
 
+    // Release temporary buffers & scroll listener when switching away from PdfViewer.
+    use_drop(move || {
+        let _ = document::eval(
+            "if (window.__orynthiaPdfScrollCleanup) { window.__orynthiaPdfScrollCleanup(); window.__orynthiaPdfScrollCleanup = null; }",
+        );
+        page_cache.write().clear();
+        extracted_text.set(None);
+        annotations.write().clear();
+        annotations.write().shrink_to_fit();
+        search_hits.write().clear();
+        search_hits.write().shrink_to_fit();
+        crate::run_gc_and_trim();
+    });
+
     if loaded_key() != rel_path {
         loaded_key.set(rel_path.clone());
-        blob_url.set(None);
+        loaded_window_key.set(None);
+        page_cache.write().clear();
         extracted_text.set(None);
         load_error.set(None);
         annotations.set(Vec::new());
         selected_ann.set(None);
         pending_text_pos.set(None);
+        search_hits.set(Vec::new());
+        search_query.set(String::new());
         current_page.set(1);
         mode.set(PdfDisplayMode::Reader);
 
         if let (Some(info), Some(rel)) = (vault.clone(), rel_path.clone()) {
             let full = info.root_path.join(&rel);
-            match std::fs::read(&full) {
-                Ok(bytes) => {
-                    let sizes = get_pdf_page_sizes(&bytes).unwrap_or_else(|_| vec![(612.0, 792.0)]);
-                    page_sizes.set(sizes);
-                    pdf_bytes.set(bytes.clone());
-                    refresh_blob_url(bytes, blob_url, load_error);
+            match get_pdf_summary_from_path(&full) {
+                Ok(summary) => {
+                    doc_summary.set(summary);
                 }
                 Err(err) => {
-                    load_error.set(Some(format!("Failed to read PDF: {err}")));
+                    load_error.set(Some(err));
                 }
             }
+        }
+    }
+
+    // Attach scroll-to-page listener whenever document or mode changes back to Reader/Editor
+    use_effect(move || {
+        let _k = loaded_key();
+        let m = mode();
+        if m == PdfDisplayMode::Text {
+            return;
+        }
+        let mut eval = document::eval(PDF_SCROLL_SYNC_SCRIPT);
+        spawn(async move {
+            while let Ok(vis_page) = eval.recv::<u32>().await {
+                if vis_page >= 1 && current_page() != vis_page {
+                    current_page.set(vis_page);
+                }
+            }
+        });
+    });
+
+    let page_sizes: Vec<(f32, f32)> = doc_summary.read().page_sizes.clone();
+    let total_pages = page_sizes.len().max(1) as u32;
+    let cur_page = current_page().clamp(1, total_pages);
+
+    // Maintain a small sliding window of decoded pages around `cur_page` to keep RAM low.
+    let win_start = cur_page.saturating_sub(2).max(1);
+    let win_end = (cur_page + 3).min(total_pages);
+    let desired_win_key = rel_path.clone().map(|p| (p, win_start, win_end));
+    if loaded_window_key() != desired_win_key && load_error().is_none() {
+        loaded_window_key.set(desired_win_key);
+        let mut evicted = false;
+        {
+            let mut cache = page_cache.write();
+            let prev_len = cache.len();
+            cache.retain(|&p, _| p >= win_start && p <= win_end);
+            if cache.len() < prev_len {
+                evicted = true;
+            }
+        }
+        let missing: Vec<u32> = {
+            let cache = page_cache.read();
+            (win_start..=win_end)
+                .filter(|p| !cache.contains_key(p))
+                .collect()
+        };
+        if !missing.is_empty() {
+            if let (Some(info), Some(rel)) = (vault.clone(), rel_path.clone()) {
+                let full = info.root_path.join(&rel);
+                match read_pdf_pages_window_from_path(&full, &missing) {
+                    Ok(loaded) => {
+                        let mut cache = page_cache.write();
+                        for pc in loaded {
+                            cache.insert(pc.page_num, pc);
+                        }
+                    }
+                    Err(err) => load_error.set(Some(err)),
+                }
+            }
+        }
+        if evicted {
+            crate::trim_process_memory();
         }
     }
 
@@ -189,35 +281,26 @@ pub fn PdfViewer() -> Element {
         .and_then(|s| s.to_str())
         .unwrap_or("Document.pdf")
         .to_string();
-    let total_pages = page_sizes.read().len().max(1) as u32;
-    let cur_page = current_page().clamp(1, total_pages);
-    let (page_w, page_h) = page_sizes
-        .read()
-        .get((cur_page - 1) as usize)
-        .copied()
-        .unwrap_or((612.0, 792.0));
-    let svg_vh = (1000.0_f32 * (page_h / page_w.max(1.0))).max(400.0);
-    let display_w = 720.0_f32;
-    let display_h = (display_w * (page_h / page_w.max(1.0))).max(300.0);
+    let display_w = (720.0_f32 * zoom()).round();
     let has_unsaved = !annotations.read().is_empty();
-
-    let page_anns: Vec<PdfAnnotation> = annotations
-        .read()
-        .iter()
-        .filter(|a| a.page == cur_page)
-        .cloned()
-        .collect();
 
     let file_label_for_save = file_label.clone();
     let vault_for_save = vault.clone();
     let rel_for_save = rel_path.clone();
     let save_pdf = move |save_as: bool| {
         let mut st = state;
-        let raw = pdf_bytes.read().clone();
-        let anns = annotations.read().clone();
-        if raw.is_empty() {
+        let Some((info, rel)) = vault_for_save.as_ref().zip(rel_for_save.as_ref()) else {
             return;
-        }
+        };
+        let src_path = info.root_path.join(rel);
+        let raw = match std::fs::read(&src_path) {
+            Ok(b) => b,
+            Err(err) => {
+                st.notify(format!("Failed to read PDF: {err}"));
+                return;
+            }
+        };
+        let anns = annotations.read().clone();
         let updated = match apply_pdf_annotations(&raw, &anns) {
             Ok(b) => b,
             Err(err) => {
@@ -225,28 +308,29 @@ pub fn PdfViewer() -> Element {
                 return;
             }
         };
+        drop(raw);
         let target_path = if save_as {
             rfd::FileDialog::new()
                 .set_file_name(&file_label_for_save)
                 .add_filter("PDF Document", &["pdf"])
                 .save_file()
         } else {
-            vault_for_save
-                .as_ref()
-                .zip(rel_for_save.as_ref())
-                .map(|(v, r)| v.root_path.join(r))
+            Some(src_path.clone())
         };
         let Some(dest) = target_path else {
             return;
         };
         match std::fs::write(&dest, &updated) {
             Ok(()) => {
+                drop(updated);
                 if !save_as {
-                    pdf_bytes.set(updated.clone());
                     annotations.set(Vec::new());
                     selected_ann.set(None);
-                    refresh_blob_url(updated, blob_url, load_error);
+                    page_cache.write().clear();
+                    loaded_window_key.set(None);
+                    extracted_text.set(None);
                 }
+                crate::trim_process_memory();
                 st.notify(format!("Saved PDF to {}", dest.display()));
             }
             Err(err) => st.notify(format!("Write failed: {err}")),
@@ -255,8 +339,37 @@ pub fn PdfViewer() -> Element {
     let mut save_pdf_as = save_pdf.clone();
     let mut save_pdf_in_place = save_pdf;
 
+    let vault_for_rotate = vault.clone();
+    let rel_for_rotate = rel_path.clone();
+    let vault_for_del = vault.clone();
+    let rel_for_del = rel_path.clone();
+    let vault_for_search = vault.clone();
+    let rel_for_search = rel_path.clone();
+
+    let active_query_lower = search_query().trim().to_ascii_lowercase();
+
     rsx! {
-        div { class: "flex-1 flex flex-col min-h-0 overflow-hidden bg-background",
+        div {
+            tabindex: "0",
+            class: "flex-1 h-full w-full flex flex-col min-w-0 min-h-0 overflow-hidden bg-background focus:outline-none",
+            onkeydown: move |e: KeyboardEvent| {
+                let ctrl = e.modifiers().ctrl() || e.modifiers().meta();
+                if !ctrl || mode() == PdfDisplayMode::Text {
+                    return;
+                }
+                if let Key::Character(ref ch) = e.key() {
+                    if ch == "=" || ch == "+" {
+                        e.prevent_default();
+                        zoom.set((zoom() + 0.15).min(3.0));
+                    } else if ch == "-" || ch == "_" {
+                        e.prevent_default();
+                        zoom.set((zoom() - 0.15).max(0.5));
+                    } else if ch == "0" {
+                        e.prevent_default();
+                        zoom.set(1.0);
+                    }
+                }
+            },
             // Toolbar
             div { class: "h-10 shrink-0 px-3 border-b border-border bg-muted/30 flex items-center justify-between gap-2 text-xs select-none",
                 div { class: "flex items-center gap-2 min-w-0",
@@ -269,14 +382,20 @@ pub fn PdfViewer() -> Element {
                     }
                 }
 
-                if mode() == PdfDisplayMode::Editor {
+                // Shared Page Navigation & Zoom (Reader + Editor)
+                if mode() != PdfDisplayMode::Text {
                     div { class: "flex items-center gap-1",
                         Button {
                             variant: ButtonVariant::Ghost,
                             size: ButtonSize::Xs,
                             disabled: cur_page <= 1,
+                            title: "Previous page",
                             class: "h-7 w-7 p-0",
-                            onclick: move |_| current_page.set(cur_page.saturating_sub(1).max(1)),
+                            onclick: move |_| {
+                                let target = cur_page.saturating_sub(1).max(1);
+                                current_page.set(target);
+                                scroll_to_pdf_page(target);
+                            },
                             ArrowLeftIcon { size: 13 }
                         }
                         span { class: "text-[11px] font-mono text-muted-foreground px-1",
@@ -286,106 +405,193 @@ pub fn PdfViewer() -> Element {
                             variant: ButtonVariant::Ghost,
                             size: ButtonSize::Xs,
                             disabled: cur_page >= total_pages,
+                            title: "Next page",
                             class: "h-7 w-7 p-0",
-                            onclick: move |_| current_page.set((cur_page + 1).min(total_pages)),
+                            onclick: move |_| {
+                                let target = (cur_page + 1).min(total_pages);
+                                current_page.set(target);
+                                scroll_to_pdf_page(target);
+                            },
                             ArrowRightIcon { size: 13 }
                         }
-                        Separator { orientation: SeparatorOrientation::Vertical, class: "h-4 mx-1" }
 
+                        Separator { orientation: SeparatorOrientation::Vertical, class: "h-4 mx-0.5" }
                         Button {
-                            variant: if tool() == PdfTool::Select { ButtonVariant::Primary } else { ButtonVariant::Ghost },
+                            variant: ButtonVariant::Ghost,
                             size: ButtonSize::Xs,
-                            title: "Select & Move",
-                            class: "h-7 px-2 gap-1",
-                            onclick: move |_| tool.set(PdfTool::Select),
-                            CursorIcon { size: 13 }
+                            disabled: zoom() <= 0.51,
+                            title: "Zoom out (Ctrl+-)",
+                            class: "h-7 w-7 p-0",
+                            onclick: move |_| zoom.set((zoom() - 0.15).max(0.5)),
+                            ZoomOutIcon { size: 13 }
                         }
-                        Button {
-                            variant: if tool() == PdfTool::Text { ButtonVariant::Primary } else { ButtonVariant::Ghost },
-                            size: ButtonSize::Xs,
-                            title: "Add Text",
-                            class: "h-7 px-2 gap-1",
-                            onclick: move |_| tool.set(PdfTool::Text),
-                            TypeIcon { size: 13 }
-                            "Text"
-                        }
-                        Button {
-                            variant: if tool() == PdfTool::Highlight { ButtonVariant::Primary } else { ButtonVariant::Ghost },
-                            size: ButtonSize::Xs,
-                            title: "Highlight",
-                            class: "h-7 px-2 gap-1",
-                            onclick: move |_| tool.set(PdfTool::Highlight),
-                            "Highlight"
-                        }
-                        Button {
-                            variant: if tool() == PdfTool::Draw { ButtonVariant::Primary } else { ButtonVariant::Ghost },
-                            size: ButtonSize::Xs,
-                            title: "Freehand Draw",
-                            class: "h-7 px-2 gap-1",
-                            onclick: move |_| tool.set(PdfTool::Draw),
-                            PencilIcon { size: 13 }
-                            "Draw"
-                        }
-                        Button {
-                            variant: ButtonVariant::Secondary,
-                            size: ButtonSize::Xs,
-                            title: "Add Handwritten or Typed Signature",
-                            class: "h-7 px-2.5 gap-1",
-                            onclick: move |_| {
-                                sig_strokes.set(Vec::new());
-                                sig_active_stroke.set(Vec::new());
-                                sig_typed.set(String::new());
-                                sig_modal_open.set(true);
-                            },
-                            "Signature"
-                        }
-                        Separator { orientation: SeparatorOrientation::Vertical, class: "h-4 mx-1" }
-                        if selected_ann().is_some() {
-                            Button {
-                                variant: ButtonVariant::Ghost,
-                                size: ButtonSize::Xs,
-                                title: "Delete selected annotation",
-                                class: "h-7 w-7 p-0 text-destructive hover:bg-destructive/15",
-                                onclick: move |_| {
-                                    if let Some(sid) = selected_ann() {
-                                        annotations.write().retain(|a| a.id != sid);
-                                        selected_ann.set(None);
-                                    }
-                                },
-                                TrashIcon { size: 13 }
-                            }
+                        button {
+                            r#type: "button",
+                            title: "Reset zoom to 100% (Ctrl+0)",
+                            class: "text-[11px] font-mono text-muted-foreground hover:text-foreground w-11 text-center rounded hover:bg-accent py-0.5 cursor-pointer",
+                            onclick: move |_| zoom.set(1.0),
+                            "{(zoom() * 100.0).round() as i32}%"
                         }
                         Button {
                             variant: ButtonVariant::Ghost,
                             size: ButtonSize::Xs,
-                            disabled: !has_unsaved,
-                            title: "Undo last edit",
-                            class: "h-7 px-2 text-[11px]",
-                            onclick: move |_| {
-                                annotations.write().pop();
-                                selected_ann.set(None);
-                            },
-                            "Undo"
+                            disabled: zoom() >= 2.99,
+                            title: "Zoom in (Ctrl+=)",
+                            class: "h-7 w-7 p-0",
+                            onclick: move |_| zoom.set((zoom() + 0.15).min(3.0)),
+                            ZoomInIcon { size: 13 }
                         }
-                        Button {
-                            variant: ButtonVariant::Primary,
-                            size: ButtonSize::Xs,
-                            disabled: !has_unsaved,
-                            class: "h-7 px-2.5 gap-1 text-[11px]",
-                            onclick: move |_| save_pdf_in_place(false),
-                            SaveIcon { size: 12 }
-                            "Save PDF"
-                        }
-                        Button {
-                            variant: ButtonVariant::Outline,
-                            size: ButtonSize::Xs,
-                            class: "h-7 px-2 text-[11px]",
-                            onclick: move |_| save_pdf_as(true),
-                            "Save As"
+
+                        if mode() == PdfDisplayMode::Reader {
+                            Separator { orientation: SeparatorOrientation::Vertical, class: "h-4 mx-0.5" }
+                            Button {
+                                variant: if search_open() { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                                size: ButtonSize::Xs,
+                                title: "Search inside PDF",
+                                class: "h-7 w-7 p-0",
+                                onclick: move |_| search_open.set(!search_open()),
+                                SearchIcon { size: 13 }
+                            }
+                            Button {
+                                variant: ButtonVariant::Ghost,
+                                size: ButtonSize::Xs,
+                                title: "Rotate page 90°",
+                                class: "h-7 w-7 p-0",
+                                onclick: move |_| {
+                                    if let (Some(info), Some(rel)) = (vault_for_rotate.as_ref(), rel_for_rotate.as_ref()) {
+                                        let p = info.root_path.join(rel);
+                                        if let Ok(raw) = std::fs::read(&p) {
+                                            if let Ok(updated) = rotate_pdf_page(&raw, cur_page, 90) {
+                                                if std::fs::write(&p, &updated).is_ok() {
+                                                    page_cache.write().remove(&cur_page);
+                                                    loaded_window_key.set(None);
+                                                    state.notify(format!("Rotated page {cur_page} by 90°"));
+                                                }
+                                            }
+                                        }
+                                        crate::trim_process_memory();
+                                    }
+                                },
+                                RefreshIcon { size: 13 }
+                            }
+                            if total_pages > 1 {
+                                Button {
+                                    variant: ButtonVariant::Ghost,
+                                    size: ButtonSize::Xs,
+                                    title: "Delete current page",
+                                    class: "h-7 w-7 p-0 text-destructive",
+                                    onclick: move |_| {
+                                        if let (Some(info), Some(rel)) = (vault_for_del.as_ref(), rel_for_del.as_ref()) {
+                                            let p = info.root_path.join(rel);
+                                            if let Ok(raw) = std::fs::read(&p) {
+                                                if let Ok(updated) = delete_pdf_page(&raw, cur_page) {
+                                                    if std::fs::write(&p, &updated).is_ok() {
+                                                        if let Ok(sum) = get_pdf_summary_from_path(&p) {
+                                                            doc_summary.set(sum);
+                                                        }
+                                                        current_page.set(cur_page.min(total_pages.saturating_sub(1)).max(1));
+                                                        page_cache.write().clear();
+                                                        loaded_window_key.set(None);
+                                                        extracted_text.set(None);
+                                                        state.notify(format!("Deleted page {cur_page}"));
+                                                    }
+                                                }
+                                            }
+                                            crate::trim_process_memory();
+                                        }
+                                    },
+                                    TrashIcon { size: 13 }
+                                }
+                            }
+                        } else if mode() == PdfDisplayMode::Editor {
+                            Separator { orientation: SeparatorOrientation::Vertical, class: "h-4 mx-1" }
+                            Button {
+                                variant: if tool() == PdfTool::Select { ButtonVariant::Primary } else { ButtonVariant::Ghost },
+                                size: ButtonSize::Xs,
+                                title: "Select & Move",
+                                class: "h-7 px-2 gap-1",
+                                onclick: move |_| tool.set(PdfTool::Select),
+                                CursorIcon { size: 13 }
+                            }
+                            Button {
+                                variant: if tool() == PdfTool::Text { ButtonVariant::Primary } else { ButtonVariant::Ghost },
+                                size: ButtonSize::Xs,
+                                title: "Add Text",
+                                class: "h-7 px-2 gap-1",
+                                onclick: move |_| tool.set(PdfTool::Text),
+                                TypeIcon { size: 13 }
+                                "Text"
+                            }
+                            Button {
+                                variant: if tool() == PdfTool::Highlight { ButtonVariant::Primary } else { ButtonVariant::Ghost },
+                                size: ButtonSize::Xs,
+                                title: "Highlight Area",
+                                class: "h-7 px-2 gap-1",
+                                onclick: move |_| tool.set(PdfTool::Highlight),
+                                "Highlight"
+                            }
+                            Button {
+                                variant: if tool() == PdfTool::Whiteout { ButtonVariant::Primary } else { ButtonVariant::Ghost },
+                                size: ButtonSize::Xs,
+                                title: "Whiteout / Cover Existing Content",
+                                class: "h-7 px-2 gap-1",
+                                onclick: move |_| tool.set(PdfTool::Whiteout),
+                                "Whiteout"
+                            }
+                            Button {
+                                variant: if tool() == PdfTool::Draw { ButtonVariant::Primary } else { ButtonVariant::Ghost },
+                                size: ButtonSize::Xs,
+                                title: "Freehand Draw",
+                                class: "h-7 px-2 gap-1",
+                                onclick: move |_| tool.set(PdfTool::Draw),
+                                PencilIcon { size: 13 }
+                                "Draw"
+                            }
+                            Button {
+                                variant: ButtonVariant::Outline,
+                                size: ButtonSize::Xs,
+                                title: "Insert Signature",
+                                class: "h-7 px-2 gap-1",
+                                onclick: move |_| sig_modal_open.set(true),
+                                "Sign"
+                            }
+
+                            if let Some(sel_id) = selected_ann() {
+                                Button {
+                                    variant: ButtonVariant::Ghost,
+                                    size: ButtonSize::Xs,
+                                    title: "Delete Selected Annotation",
+                                    class: "h-7 w-7 p-0 text-destructive",
+                                    onclick: move |_| {
+                                        annotations.write().retain(|a| a.id != sel_id);
+                                        selected_ann.set(None);
+                                    },
+                                    TrashIcon { size: 13 }
+                                }
+                            }
+
+                            Separator { orientation: SeparatorOrientation::Vertical, class: "h-4 mx-1" }
+                            Button {
+                                variant: ButtonVariant::Primary,
+                                size: ButtonSize::Xs,
+                                disabled: !has_unsaved,
+                                class: "h-7 px-2.5 gap-1",
+                                onclick: move |_| save_pdf_in_place(false),
+                                SaveIcon { size: 13 }
+                                "Save"
+                            }
+                            Button {
+                                variant: ButtonVariant::Outline,
+                                size: ButtonSize::Xs,
+                                class: "h-7 px-2",
+                                onclick: move |_| save_pdf_as(true),
+                                "Save As"
+                            }
                         }
                     }
                 }
 
+                // Mode Switcher
                 div { class: "flex items-center gap-1 shrink-0",
                     Button {
                         variant: if mode() == PdfDisplayMode::Reader { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
@@ -421,451 +627,713 @@ pub fn PdfViewer() -> Element {
                 }
             }
 
-            // Body
-            if mode() == PdfDisplayMode::Reader {
-                if let Some(err) = load_error() {
-                    div { class: "flex-1 flex items-center justify-center p-6 text-xs text-destructive",
-                        "{err}"
+            // Search bar (Reader mode)
+            if mode() == PdfDisplayMode::Reader && search_open() {
+                div { class: "shrink-0 px-4 py-2 border-b border-border bg-muted/20 flex flex-wrap items-center gap-2 text-xs",
+                    div { class: "relative w-64",
+                        SearchIcon {
+                            size: 13,
+                            class: "absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none",
+                        }
+                        Input {
+                            size: InputSize::Sm,
+                            value: search_query(),
+                            placeholder: "Search text across PDF pages...",
+                            class: "h-7 pl-8 text-xs",
+                            on_value_change: move |v: String| {
+                                search_query.set(v.clone());
+                                if let (Some(info), Some(rel)) = (vault_for_search.as_ref(), rel_for_search.as_ref()) {
+                                    let hits = search_pdf_in_path(&info.root_path.join(rel), &v, 25)
+                                        .unwrap_or_default();
+                                    search_hits.set(hits);
+                                }
+                            },
+                        }
                     }
-                } else if let Some(url) = blob_url() {
-                    iframe {
-                        src: "{url}",
-                        class: "flex-1 w-full h-full border-0 bg-background",
-                    }
-                } else {
-                    div { class: "flex-1 flex items-center justify-center text-xs text-muted-foreground",
-                        "Loading PDF..."
+                    if !search_hits().is_empty() {
+                        div { class: "flex items-center flex-wrap gap-1",
+                            for (p, snip) in search_hits() {
+                                button {
+                                    r#type: "button",
+                                    title: "{snip}",
+                                    class: if p == cur_page {
+                                        "px-2 py-0.5 rounded bg-primary text-primary-foreground text-[11px] font-medium cursor-pointer"
+                                    } else {
+                                        "px-2 py-0.5 rounded bg-muted hover:bg-accent text-foreground text-[11px] cursor-pointer"
+                                    },
+                                    onclick: move |_| {
+                                        current_page.set(p);
+                                        scroll_to_pdf_page(p);
+                                    },
+                                    "p.{p}"
+                                }
+                            }
+                        }
+                    } else if !active_query_lower.is_empty() {
+                        span { class: "text-[11px] text-muted-foreground", "No matches found" }
                     }
                 }
-            } else if mode() == PdfDisplayMode::Editor {
-                div { class: "flex-1 min-h-0 overflow-auto bg-muted/20 p-6 flex flex-col items-center gap-3",
-                    // Color & font quick bar
-                    div { class: "flex items-center gap-3 rounded-xl border border-border/80 bg-card px-3 py-1.5 shadow-sm text-[11px]",
-                        span { class: "text-muted-foreground", "Ink:" }
-                        for (col, lbl) in [
-                            ((0.07, 0.09, 0.15), "Black"),
-                            ((0.11, 0.30, 0.85), "Blue"),
-                            ((0.86, 0.15, 0.15), "Red"),
-                            ((0.06, 0.55, 0.32), "Green"),
-                        ] {
-                            {
-                                let css = rgb_to_css(col);
-                                let active = (ink_color().0 - col.0).abs() < 0.02 && (ink_color().2 - col.2).abs() < 0.02;
-                                rsx! {
-                                    button {
-                                        r#type: "button",
-                                        title: "{lbl}",
-                                        style: "background-color: {css};",
-                                        class: if active {
-                                            "h-4 w-4 rounded-full ring-2 ring-primary ring-offset-1 ring-offset-background cursor-pointer"
-                                        } else {
-                                            "h-4 w-4 rounded-full border border-border cursor-pointer"
-                                        },
-                                        onclick: move |_| ink_color.set(col),
+            }
+
+            // Body
+            if let Some(err) = load_error() {
+                div { class: "flex-1 flex items-center justify-center p-6 text-xs text-destructive",
+                    "{err}"
+                }
+            } else if mode() == PdfDisplayMode::Reader || mode() == PdfDisplayMode::Editor {
+                if mode() == PdfDisplayMode::Editor {
+                    // Pinned Editor Color & Font Quick Bar above scroll area
+                    div { class: "shrink-0 py-2 px-4 border-b border-border/60 bg-muted/15 flex justify-center",
+                        div { class: "flex items-center gap-3 rounded-xl border border-border/80 bg-card px-3 py-1.5 shadow-sm text-[11px]",
+                            span { class: "text-muted-foreground", "Ink:" }
+                            for (col, lbl) in [
+                                ((0.07, 0.09, 0.15), "Black"),
+                                ((0.11, 0.30, 0.85), "Blue"),
+                                ((0.86, 0.15, 0.15), "Red"),
+                                ((0.06, 0.55, 0.32), "Green"),
+                            ] {
+                                {
+                                    let css = rgb_to_css(col);
+                                    let active = (ink_color().0 - col.0).abs() < 0.02 && (ink_color().2 - col.2).abs() < 0.02;
+                                    rsx! {
+                                        button {
+                                            r#type: "button",
+                                            title: "{lbl}",
+                                            style: "background-color: {css};",
+                                            class: if active {
+                                                "h-4 w-4 rounded-full ring-2 ring-primary ring-offset-1 ring-offset-background cursor-pointer"
+                                            } else {
+                                                "h-4 w-4 rounded-full border border-border cursor-pointer"
+                                            },
+                                            onclick: move |_| ink_color.set(col),
+                                        }
                                     }
                                 }
                             }
-                        }
-                        Separator { orientation: SeparatorOrientation::Vertical, class: "h-4" }
-                        span { class: "text-muted-foreground", "Highlight:" }
-                        for (hcol, hlbl) in [
-                            ((0.98, 0.85, 0.25), "Yellow"),
-                            ((0.45, 0.90, 0.55), "Green"),
-                            ((0.98, 0.60, 0.78), "Pink"),
-                            ((0.45, 0.78, 0.98), "Blue"),
-                        ] {
-                            {
-                                let css = rgb_to_css(hcol);
-                                let active = (highlight_color().0 - hcol.0).abs() < 0.02;
-                                rsx! {
-                                    button {
-                                        r#type: "button",
-                                        title: "{hlbl}",
-                                        style: "background-color: {css};",
-                                        class: if active {
-                                            "h-4 w-4 rounded-full ring-2 ring-primary ring-offset-1 ring-offset-background cursor-pointer"
-                                        } else {
-                                            "h-4 w-4 rounded-full border border-border cursor-pointer"
-                                        },
-                                        onclick: move |_| highlight_color.set(hcol),
+                            Separator { orientation: SeparatorOrientation::Vertical, class: "h-4" }
+                            span { class: "text-muted-foreground", "Highlight:" }
+                            for (hcol, hlbl) in [
+                                ((0.98, 0.85, 0.25), "Yellow"),
+                                ((0.55, 0.92, 0.55), "Green"),
+                                ((0.45, 0.78, 0.98), "Blue"),
+                            ] {
+                                {
+                                    let css = rgb_to_css(hcol);
+                                    let active = (highlight_color().0 - hcol.0).abs() < 0.02;
+                                    rsx! {
+                                        button {
+                                            r#type: "button",
+                                            title: "{hlbl}",
+                                            style: "background-color: {css};",
+                                            class: if active {
+                                                "h-4 w-4 rounded-full ring-2 ring-primary ring-offset-1 ring-offset-background cursor-pointer"
+                                            } else {
+                                                "h-4 w-4 rounded-full border border-border cursor-pointer"
+                                            },
+                                            onclick: move |_| highlight_color.set(hcol),
+                                        }
                                     }
                                 }
                             }
-                        }
-                        Separator { orientation: SeparatorOrientation::Vertical, class: "h-4" }
-                        span { class: "text-muted-foreground", "Text:" }
-                        for sz in [12.0_f32, 16.0, 22.0] {
-                            Button {
-                                variant: if (text_size() - sz).abs() < 0.5 { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
-                                size: ButtonSize::Xs,
-                                class: "h-5 px-1.5 text-[10px]",
-                                onclick: move |_| text_size.set(sz),
-                                "{sz:.0}px"
+                            Separator { orientation: SeparatorOrientation::Vertical, class: "h-4" }
+                            span { class: "text-muted-foreground", "Text:" }
+                            for sz in [12.0_f32, 16.0, 22.0] {
+                                Button {
+                                    variant: if (text_size() - sz).abs() < 0.5 { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                                    size: ButtonSize::Xs,
+                                    class: "h-5 px-1.5 text-[10px]",
+                                    onclick: move |_| text_size.set(sz),
+                                    "{sz:.0}px"
+                                }
                             }
                         }
                     }
+                }
 
-                    // Page Surface + Interactive SVG Overlay
-                    div {
-                        style: "width: {display_w}px; height: {display_h}px;",
-                        class: "relative shrink-0 rounded-lg border border-border bg-white shadow-sm overflow-hidden",
-                        if let Some(url) = blob_url() {
-                            iframe {
-                                src: "{url}#page={cur_page}&toolbar=0&navpanes=0&scrollbar=0&view=Fit",
-                                class: "absolute inset-0 w-full h-full border-0 pointer-events-none",
-                            }
+                // Continuous Multi-Page Scroll Container
+                div {
+                    id: "orynthia-pdf-scroll",
+                    class: "flex-1 min-h-0 w-full overflow-auto bg-muted/20 p-6",
+                    onwheel: move |e: WheelEvent| {
+                        if !(e.modifiers().ctrl() || e.modifiers().meta()) {
+                            return;
                         }
+                        e.prevent_default();
+                        let dy = match e.delta() {
+                            WheelDelta::Pixels(v) => v.y,
+                            WheelDelta::Lines(v) => v.y * 24.0,
+                            WheelDelta::Pages(v) => v.y * 240.0,
+                        };
+                        if dy < 0.0 {
+                            zoom.set((zoom() + 0.1).min(3.0));
+                        } else if dy > 0.0 {
+                            zoom.set((zoom() - 0.1).max(0.5));
+                        }
+                    },
+                    div { class: "w-fit mx-auto flex flex-col items-center gap-5",
+                        for (p_idx, (pw, ph)) in page_sizes.iter().copied().enumerate() {
+                            {
+                                let p_num = (p_idx + 1) as u32;
+                                let p_disp_w = display_w;
+                                let p_disp_h = (p_disp_w * (ph / pw.max(1.0))).max(300.0);
+                                let p_svg_vh = (1000.0_f32 * (ph / pw.max(1.0))).max(400.0);
+                                let p_scale_pt_to_px = p_disp_w / pw.max(1.0);
+                                let cached_page = page_cache.read().get(&p_num).cloned();
+                                let page_anns: Vec<PdfAnnotation> = annotations
+                                    .read()
+                                    .iter()
+                                    .filter(|a| a.page == p_num)
+                                    .cloned()
+                                    .collect();
 
-                        svg {
-                            view_box: "0 0 1000 {svg_vh}",
-                            class: "absolute inset-0 w-full h-full select-none",
-                            style: match tool() {
-                                PdfTool::Select => "cursor: default;",
-                                PdfTool::Text => "cursor: text;",
-                                PdfTool::Highlight | PdfTool::Draw => "cursor: crosshair;",
-                            },
-                            onmousedown: move |e: MouseEvent| {
-                                let el = e.element_coordinates();
-                                let nx = (el.x as f32 / display_w).clamp(0.0, 1.0);
-                                let ny = (el.y as f32 / display_h).clamp(0.0, 1.0);
-                                selected_ann.set(None);
-                                match tool() {
-                                    PdfTool::Select => {}
-                                    PdfTool::Text => {
-                                        pending_text_pos.set(Some((nx, ny)));
-                                        pending_text_val.set(String::new());
-                                    }
-                                    PdfTool::Highlight => {
-                                        drag.set(PdfDrag::Highlighting {
-                                            start: (nx, ny),
-                                            curr: (nx, ny),
-                                        });
-                                    }
-                                    PdfTool::Draw => {
-                                        drag.set(PdfDrag::Drawing {
-                                            points: vec![(nx, ny)],
-                                        });
-                                    }
-                                }
-                            },
-                            onmousemove: move |e: MouseEvent| {
-                                let el = e.element_coordinates();
-                                let nx = (el.x as f32 / display_w).clamp(0.0, 1.0);
-                                let ny = (el.y as f32 / display_h).clamp(0.0, 1.0);
-                                match drag() {
-                                    PdfDrag::None => {}
-                                    PdfDrag::Moving { id, last_norm } => {
-                                        let dx = nx - last_norm.0;
-                                        let dy = ny - last_norm.1;
-                                        if let Some(ann) = annotations.write().iter_mut().find(|a| a.id == id) {
-                                            ann.x = (ann.x + dx).clamp(0.0, 0.95);
-                                            ann.y = (ann.y + dy).clamp(0.0, 0.95);
+                                rsx! {
+                                    div {
+                                        key: "pdf-page-{p_num}",
+                                        id: "pdf-page-{p_num}",
+                                        "data-pdf-page": "{p_num}",
+                                        style: "width: {p_disp_w}px; height: {p_disp_h}px;",
+                                        class: "relative shrink-0 rounded-lg border border-border bg-white text-zinc-900 shadow-sm overflow-hidden",
+                                        // Subtle page number pill in top-right corner
+                                        span { class: "absolute right-2.5 top-2 z-10 px-1.5 py-0.5 rounded bg-zinc-100/85 text-[10px] font-mono text-zinc-500 pointer-events-none select-none",
+                                            "{p_num} / {total_pages}"
                                         }
-                                        drag.set(PdfDrag::Moving { id, last_norm: (nx, ny) });
-                                    }
-                                    PdfDrag::Highlighting { start, .. } => {
-                                        drag.set(PdfDrag::Highlighting { start, curr: (nx, ny) });
-                                    }
-                                    PdfDrag::Drawing { mut points } => {
-                                        if let Some(&last) = points.last() {
-                                            let dist = ((nx - last.0).powi(2) + (ny - last.1).powi(2)).sqrt();
-                                            if dist > 0.004 {
-                                                points.push((nx, ny));
-                                                drag.set(PdfDrag::Drawing { points });
-                                            }
-                                        }
-                                    }
-                                }
-                            },
-                            onmouseup: move |_| {
-                                match drag() {
-                                    PdfDrag::Highlighting { start, curr } => {
-                                        let x = start.0.min(curr.0);
-                                        let y = start.1.min(curr.1);
-                                        let w = (curr.0 - start.0).abs().max(0.03);
-                                        let h = (curr.1 - start.1).abs().max(0.018);
-                                        let id = next_ann_id();
-                                        annotations.write().push(PdfAnnotation {
-                                            id: id.clone(),
-                                            page: cur_page,
-                                            x,
-                                            y,
-                                            kind: PdfAnnotationKind::Highlight {
-                                                width: w,
-                                                height: h,
-                                                color: highlight_color(),
-                                            },
-                                        });
-                                        selected_ann.set(Some(id));
-                                        tool.set(PdfTool::Select);
-                                    }
-                                    PdfDrag::Drawing { points } if points.len() >= 2 => {
-                                        let id = next_ann_id();
-                                        annotations.write().push(PdfAnnotation {
-                                            id: id.clone(),
-                                            page: cur_page,
-                                            x: 0.0,
-                                            y: 0.0,
-                                            kind: PdfAnnotationKind::Freehand {
-                                                points,
-                                                stroke_width: 2.2,
-                                                color: ink_color(),
-                                            },
-                                        });
-                                        selected_ann.set(Some(id));
-                                    }
-                                    _ => {}
-                                }
-                                drag.set(PdfDrag::None);
-                            },
 
-                            // Existing annotations on current page
-                            for ann in page_anns {
-                                {
-                                    let aid = ann.id.clone();
-                                    let is_sel = selected_ann().as_deref() == Some(aid.as_str());
-                                    let ax = ann.x * 1000.0;
-                                    let ay = ann.y * svg_vh;
-                                    rsx! {
-                                        g {
-                                            key: "{ann.id}",
-                                            style: "cursor: move;",
-                                            onmousedown: move |e: MouseEvent| {
-                                                e.stop_propagation();
-                                                let el = e.element_coordinates();
-                                                let nx = (el.x as f32 / display_w).clamp(0.0, 1.0);
-                                                let ny = (el.y as f32 / display_h).clamp(0.0, 1.0);
-                                                selected_ann.set(Some(aid.clone()));
-                                                drag.set(PdfDrag::Moving { id: aid.clone(), last_norm: (nx, ny) });
-                                            },
-                                            match &ann.kind {
-                                                PdfAnnotationKind::Highlight { width, height, color } => {
-                                                    let rw = width * 1000.0;
-                                                    let rh = height * svg_vh;
-                                                    let css = rgb_to_css(*color);
-                                                    rsx! {
-                                                        rect {
-                                                            x: "{ax}",
-                                                            y: "{ay}",
-                                                            width: "{rw}",
-                                                            height: "{rh}",
-                                                            fill: "{css}",
-                                                            opacity: "0.38",
-                                                            stroke: if is_sel { "#0d99ff" } else { "none" },
-                                                            stroke_width: "2",
-                                                        }
-                                                    }
-                                                }
-                                                PdfAnnotationKind::Text { text, font_size, color } => {
-                                                    let css = rgb_to_css(*color);
-                                                    let fs = font_size * (1000.0 / page_w.max(1.0));
-                                                    rsx! {
-                                                        g {
-                                                            if is_sel {
-                                                                rect {
-                                                                    x: "{ax - 4.0}",
-                                                                    y: "{ay - 2.0}",
-                                                                    width: "{(text.len() as f32 * fs * 0.6).max(40.0)}",
-                                                                    height: "{fs * 1.4}",
-                                                                    fill: "none",
-                                                                    stroke: "#0d99ff",
-                                                                    stroke_width: "1.5",
-                                                                    stroke_dasharray: "4 2",
+                                        if let Some(pc) = cached_page {
+                                            div {
+                                                style: if pc.rotation != 0 {
+                                                    format!("transform: rotate({}deg); transform-origin: center center;", pc.rotation)
+                                                } else {
+                                                    String::new()
+                                                },
+                                                class: "absolute inset-0",
+                                                // 1. Vector graphics layer
+                                                if !pc.vectors.is_empty() {
+                                                    svg {
+                                                        view_box: "0 0 {pc.width} {pc.height}",
+                                                        class: "absolute inset-0 w-full h-full pointer-events-none",
+                                                        for vec_path in pc.vectors.iter() {
+                                                            {
+                                                                let stroke_css = vec_path
+                                                                    .stroke
+                                                                    .map(rgb_to_css)
+                                                                    .unwrap_or_else(|| "none".to_string());
+                                                                let fill_css = vec_path
+                                                                    .fill
+                                                                    .map(rgb_to_css)
+                                                                    .unwrap_or_else(|| "none".to_string());
+                                                                rsx! {
+                                                                    path {
+                                                                        d: "{vec_path.svg_d}",
+                                                                        stroke: "{stroke_css}",
+                                                                        fill: "{fill_css}",
+                                                                        stroke_width: "{vec_path.stroke_width}",
+                                                                        stroke_linecap: "round",
+                                                                        stroke_linejoin: "round",
+                                                                    }
                                                                 }
                                                             }
-                                                            text {
-                                                                x: "{ax}",
-                                                                y: "{ay + fs}",
-                                                                font_size: "{fs}",
-                                                                fill: "{css}",
-                                                                font_family: "sans-serif",
-                                                                "{text}"
-                                                            }
                                                         }
                                                     }
                                                 }
-                                                PdfAnnotationKind::Freehand { points, stroke_width, color } => {
-                                                    let css = rgb_to_css(*color);
-                                                    let d = if points.is_empty() {
-                                                        String::new()
-                                                    } else {
-                                                        let mut s = format!("M {:.1} {:.1}", points[0].0 * 1000.0, points[0].1 * svg_vh);
-                                                        for &(px, py) in &points[1..] {
-                                                            s.push_str(&format!(" L {:.1} {:.1}", px * 1000.0, py * svg_vh));
-                                                        }
-                                                        s
-                                                    };
-                                                    rsx! {
-                                                        path {
-                                                            d: "{d}",
-                                                            fill: "none",
-                                                            stroke: if is_sel { "#0d99ff".to_string() } else { css },
-                                                            stroke_width: "{stroke_width * 1.6}",
-                                                            stroke_linecap: "round",
-                                                            stroke_linejoin: "round",
-                                                        }
+
+                                                // 2. Embedded raster images layer (JPEG / PNG)
+                                                for img in pc.images.iter() {
+                                                    img {
+                                                        src: "{img.data_uri}",
+                                                        style: "left: {(img.x * 100.0):.2}%; top: {(img.y * 100.0):.2}%; width: {(img.width * 100.0):.2}%; height: {(img.height * 100.0):.2}%;",
+                                                        class: "absolute object-contain pointer-events-none select-none",
+                                                        draggable: false,
                                                     }
                                                 }
-                                                PdfAnnotationKind::Signature { strokes, typed, width, height, color } => {
-                                                    let bw = width * 1000.0;
-                                                    let bh = height * svg_vh;
-                                                    let css = rgb_to_css(*color);
-                                                    rsx! {
-                                                        g {
-                                                            rect {
-                                                                x: "{ax}",
-                                                                y: "{ay}",
-                                                                width: "{bw}",
-                                                                height: "{bh}",
-                                                                fill: "transparent",
-                                                                stroke: if is_sel { "#0d99ff" } else { "rgba(13,153,255,0.25)" },
-                                                                stroke_width: "1.5",
-                                                                stroke_dasharray: if is_sel { "none" } else { "4 3" },
+
+                                                // 3. Text layer
+                                                if !pc.runs.is_empty() {
+                                                    div { class: "absolute inset-0 select-text",
+                                                        for run in pc.runs {
+                                                            {
+                                                                let left_pct = (run.x * 100.0).clamp(0.0, 96.0);
+                                                                let top_pct = (run.y * 100.0).clamp(0.0, 98.0);
+                                                                let max_w_pct = (100.0 - left_pct - 1.5).max(4.0);
+                                                                let px_sz = (run.font_size * p_scale_pt_to_px).clamp(6.0, 120.0);
+                                                                let txt_css = rgb_to_css(run.color);
+                                                                let matched = !active_query_lower.is_empty()
+                                                                    && run.text.to_ascii_lowercase().contains(&active_query_lower);
+                                                                rsx! {
+                                                                    span {
+                                                                        style: "left: {left_pct:.2}%; top: {top_pct:.2}%; max-width: {max_w_pct:.2}%; font-size: {px_sz:.1}px; line-height: 1.15; color: {txt_css};",
+                                                                        class: if matched {
+                                                                            "absolute whitespace-pre-wrap break-words bg-yellow-300/80 text-zinc-950 rounded px-0.5"
+                                                                        } else {
+                                                                            "absolute whitespace-pre-wrap break-words"
+                                                                        },
+                                                                        "{run.text}"
+                                                                    }
+                                                                }
                                                             }
-                                                            for stroke in strokes {
-                                                                {
-                                                                    let sd = if stroke.is_empty() {
-                                                                        String::new()
-                                                                    } else {
-                                                                        let mut s = format!("M {:.1} {:.1}", ax + stroke[0].0 * bw, ay + stroke[0].1 * bh);
-                                                                        for &(sx, sy) in &stroke[1..] {
-                                                                            s.push_str(&format!(" L {:.1} {:.1}", ax + sx * bw, ay + sy * bh));
+                                                        }
+                                                    }
+                                                } else if !pc.plain_text.is_empty() {
+                                                    div {
+                                                        style: "font-size: {(13.0 * zoom()):.1}px;",
+                                                        class: "relative p-10 whitespace-pre-wrap leading-relaxed text-zinc-900 select-text",
+                                                        "{pc.plain_text}"
+                                                    }
+                                                } else if pc.images.is_empty() && pc.vectors.is_empty() {
+                                                    div { class: "absolute inset-0 flex items-center justify-center text-xs text-zinc-400 select-none",
+                                                        "Blank PDF page ({pw:.0} × {ph:.0} pt)"
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            div { class: "absolute inset-0 flex items-center justify-center text-xs text-zinc-400 select-none",
+                                                "Page {p_num}"
+                                            }
+                                        }
+
+                                        // 4. Interactive SVG Annotation Overlay
+                                        svg {
+                                            view_box: "0 0 1000 {p_svg_vh}",
+                                            class: if mode() == PdfDisplayMode::Editor {
+                                                "absolute inset-0 w-full h-full select-none"
+                                            } else {
+                                                "absolute inset-0 w-full h-full select-none pointer-events-none"
+                                            },
+                                            style: if mode() == PdfDisplayMode::Editor {
+                                                match tool() {
+                                                    PdfTool::Select => "cursor: default;",
+                                                    PdfTool::Text => "cursor: text;",
+                                                    PdfTool::Highlight | PdfTool::Whiteout | PdfTool::Draw => "cursor: crosshair;",
+                                                }
+                                            } else {
+                                                ""
+                                            },
+                                            onmousedown: move |e: MouseEvent| {
+                                                if mode() != PdfDisplayMode::Editor {
+                                                    return;
+                                                }
+                                                current_page.set(p_num);
+                                                let el = e.element_coordinates();
+                                                let nx = (el.x as f32 / p_disp_w).clamp(0.0, 1.0);
+                                                let ny = (el.y as f32 / p_disp_h).clamp(0.0, 1.0);
+                                                selected_ann.set(None);
+                                                match tool() {
+                                                    PdfTool::Select => {}
+                                                    PdfTool::Text => {
+                                                        pending_text_pos.set(Some((p_num, nx, ny)));
+                                                        pending_text_val.set(String::new());
+                                                    }
+                                                    PdfTool::Highlight => {
+                                                        drag.set(PdfDrag::Highlighting {
+                                                            page: p_num,
+                                                            start: (nx, ny),
+                                                            curr: (nx, ny),
+                                                        });
+                                                    }
+                                                    PdfTool::Whiteout => {
+                                                        drag.set(PdfDrag::Whiteout {
+                                                            page: p_num,
+                                                            start: (nx, ny),
+                                                            curr: (nx, ny),
+                                                        });
+                                                    }
+                                                    PdfTool::Draw => {
+                                                        drag.set(PdfDrag::Drawing {
+                                                            page: p_num,
+                                                            points: vec![(nx, ny)],
+                                                        });
+                                                    }
+                                                }
+                                            },
+                                            onmousemove: move |e: MouseEvent| {
+                                                if mode() != PdfDisplayMode::Editor {
+                                                    return;
+                                                }
+                                                let el = e.element_coordinates();
+                                                let nx = (el.x as f32 / p_disp_w).clamp(0.0, 1.0);
+                                                let ny = (el.y as f32 / p_disp_h).clamp(0.0, 1.0);
+                                                match drag() {
+                                                    PdfDrag::None => {}
+                                                    PdfDrag::Moving { id, last_norm } => {
+                                                        let dx = nx - last_norm.0;
+                                                        let dy = ny - last_norm.1;
+                                                        if let Some(ann) = annotations.write().iter_mut().find(|a| a.id == id) {
+                                                            ann.x = (ann.x + dx).clamp(0.0, 0.95);
+                                                            ann.y = (ann.y + dy).clamp(0.0, 0.95);
+                                                        }
+                                                        drag.set(PdfDrag::Moving { id, last_norm: (nx, ny) });
+                                                    }
+                                                    PdfDrag::Highlighting { page, start, .. } if page == p_num => {
+                                                        drag.set(PdfDrag::Highlighting { page, start, curr: (nx, ny) });
+                                                    }
+                                                    PdfDrag::Whiteout { page, start, .. } if page == p_num => {
+                                                        drag.set(PdfDrag::Whiteout { page, start, curr: (nx, ny) });
+                                                    }
+                                                    PdfDrag::Drawing { page, mut points } if page == p_num => {
+                                                        if let Some(&last) = points.last() {
+                                                            let dist = ((nx - last.0).powi(2) + (ny - last.1).powi(2)).sqrt();
+                                                            if dist > 0.004 {
+                                                                points.push((nx, ny));
+                                                                drag.set(PdfDrag::Drawing { page, points });
+                                                            }
+                                                        }
+                                                    }
+                                                    _ => {}
+                                                }
+                                            },
+                                            onmouseup: move |_| {
+                                                if mode() != PdfDisplayMode::Editor {
+                                                    return;
+                                                }
+                                                match drag() {
+                                                    PdfDrag::Highlighting { page, start, curr } if page == p_num => {
+                                                        let x = start.0.min(curr.0);
+                                                        let y = start.1.min(curr.1);
+                                                        let w = (curr.0 - start.0).abs().max(0.03);
+                                                        let h = (curr.1 - start.1).abs().max(0.018);
+                                                        let id = next_ann_id();
+                                                        annotations.write().push(PdfAnnotation {
+                                                            id: id.clone(),
+                                                            page: p_num,
+                                                            x,
+                                                            y,
+                                                            kind: PdfAnnotationKind::Highlight {
+                                                                width: w,
+                                                                height: h,
+                                                                color: highlight_color(),
+                                                            },
+                                                        });
+                                                        selected_ann.set(Some(id));
+                                                    }
+                                                    PdfDrag::Whiteout { page, start, curr } if page == p_num => {
+                                                        let x = start.0.min(curr.0);
+                                                        let y = start.1.min(curr.1);
+                                                        let w = (curr.0 - start.0).abs().max(0.03);
+                                                        let h = (curr.1 - start.1).abs().max(0.02);
+                                                        let id = next_ann_id();
+                                                        annotations.write().push(PdfAnnotation {
+                                                            id: id.clone(),
+                                                            page: p_num,
+                                                            x,
+                                                            y,
+                                                            kind: PdfAnnotationKind::Whiteout {
+                                                                width: w,
+                                                                height: h,
+                                                            },
+                                                        });
+                                                        selected_ann.set(Some(id));
+                                                    }
+                                                    PdfDrag::Drawing { page, points } if page == p_num && points.len() >= 2 => {
+                                                        let id = next_ann_id();
+                                                        annotations.write().push(PdfAnnotation {
+                                                            id: id.clone(),
+                                                            page: p_num,
+                                                            x: 0.0,
+                                                            y: 0.0,
+                                                            kind: PdfAnnotationKind::Freehand {
+                                                                points,
+                                                                stroke_width: 2.2,
+                                                                color: ink_color(),
+                                                            },
+                                                        });
+                                                        selected_ann.set(Some(id));
+                                                    }
+                                                    _ => {}
+                                                }
+                                                drag.set(PdfDrag::None);
+                                            },
+
+                                            // Existing annotations on this page
+                                            for ann in page_anns {
+                                                {
+                                                    let aid = ann.id.clone();
+                                                    let is_sel = selected_ann().as_deref() == Some(aid.as_str());
+                                                    let ax = ann.x * 1000.0;
+                                                    let ay = ann.y * p_svg_vh;
+                                                    match ann.kind {
+                                                        PdfAnnotationKind::Highlight { width, height, color } => {
+                                                            let rw = width * 1000.0;
+                                                            let rh = height * p_svg_vh;
+                                                            let css = rgb_to_css(color);
+                                                            rsx! {
+                                                                rect {
+                                                                    x: "{ax}",
+                                                                    y: "{ay}",
+                                                                    width: "{rw}",
+                                                                    height: "{rh}",
+                                                                    fill: "{css}",
+                                                                    fill_opacity: "0.35",
+                                                                    stroke: if is_sel { "#7c5cff" } else { "none" },
+                                                                    stroke_width: "2",
+                                                                    class: "cursor-move",
+                                                                    onmousedown: move |e: MouseEvent| {
+                                                                        e.stop_propagation();
+                                                                        selected_ann.set(Some(aid.clone()));
+                                                                        let el = e.element_coordinates();
+                                                                        drag.set(PdfDrag::Moving {
+                                                                            id: aid.clone(),
+                                                                            last_norm: ((el.x as f32 / p_disp_w).clamp(0.0, 1.0), (el.y as f32 / p_disp_h).clamp(0.0, 1.0)),
+                                                                        });
+                                                                    },
+                                                                }
+                                                            }
+                                                        }
+                                                        PdfAnnotationKind::Whiteout { width, height } => {
+                                                            let rw = width * 1000.0;
+                                                            let rh = height * p_svg_vh;
+                                                            rsx! {
+                                                                rect {
+                                                                    x: "{ax}",
+                                                                    y: "{ay}",
+                                                                    width: "{rw}",
+                                                                    height: "{rh}",
+                                                                    fill: "#ffffff",
+                                                                    stroke: if is_sel { "#7c5cff" } else { "#e4e4e7" },
+                                                                    stroke_width: if is_sel { "2" } else { "1" },
+                                                                    class: "cursor-move",
+                                                                    onmousedown: move |e: MouseEvent| {
+                                                                        e.stop_propagation();
+                                                                        selected_ann.set(Some(aid.clone()));
+                                                                        let el = e.element_coordinates();
+                                                                        drag.set(PdfDrag::Moving {
+                                                                            id: aid.clone(),
+                                                                            last_norm: ((el.x as f32 / p_disp_w).clamp(0.0, 1.0), (el.y as f32 / p_disp_h).clamp(0.0, 1.0)),
+                                                                        });
+                                                                    },
+                                                                }
+                                                            }
+                                                        }
+                                                        PdfAnnotationKind::Text { text, font_size, color } => {
+                                                            let css = rgb_to_css(color);
+                                                            let scaled_fs = font_size * (1000.0 / pw.max(1.0));
+                                                            rsx! {
+                                                                text {
+                                                                    x: "{ax}",
+                                                                    y: "{ay + scaled_fs}",
+                                                                    fill: "{css}",
+                                                                    font_size: "{scaled_fs}",
+                                                                    font_family: "sans-serif",
+                                                                    text_decoration: if is_sel { "underline" } else { "none" },
+                                                                    class: "cursor-move",
+                                                                    onmousedown: move |e: MouseEvent| {
+                                                                        e.stop_propagation();
+                                                                        selected_ann.set(Some(aid.clone()));
+                                                                        let el = e.element_coordinates();
+                                                                        drag.set(PdfDrag::Moving {
+                                                                            id: aid.clone(),
+                                                                            last_norm: ((el.x as f32 / p_disp_w).clamp(0.0, 1.0), (el.y as f32 / p_disp_h).clamp(0.0, 1.0)),
+                                                                        });
+                                                                    },
+                                                                    "{text}"
+                                                                }
+                                                            }
+                                                        }
+                                                        PdfAnnotationKind::Freehand { points, stroke_width, color } => {
+                                                            let d = if points.is_empty() {
+                                                                String::new()
+                                                            } else {
+                                                                let mut s = format!("M {:.1} {:.1}", points[0].0 * 1000.0, points[0].1 * p_svg_vh);
+                                                                for &(px, py) in &points[1..] {
+                                                                    s.push_str(&format!(" L {:.1} {:.1}", px * 1000.0, py * p_svg_vh));
+                                                                }
+                                                                s
+                                                            };
+                                                            let css = rgb_to_css(color);
+                                                            rsx! {
+                                                                path {
+                                                                    d: "{d}",
+                                                                    fill: "none",
+                                                                    stroke: if is_sel { "#7c5cff" } else { "{css}" },
+                                                                    stroke_width: "{stroke_width * 1.4}",
+                                                                    stroke_linecap: "round",
+                                                                    stroke_linejoin: "round",
+                                                                    onmousedown: move |e: MouseEvent| {
+                                                                        e.stop_propagation();
+                                                                        selected_ann.set(Some(aid.clone()));
+                                                                    },
+                                                                }
+                                                            }
+                                                        }
+                                                        PdfAnnotationKind::Signature { strokes, typed, width, height, color } => {
+                                                            let bw = width * 1000.0;
+                                                            let bh = height * p_svg_vh;
+                                                            let css = rgb_to_css(color);
+                                                            rsx! {
+                                                                g {
+                                                                    class: "cursor-move",
+                                                                    onmousedown: move |e: MouseEvent| {
+                                                                        e.stop_propagation();
+                                                                        selected_ann.set(Some(aid.clone()));
+                                                                        let el = e.element_coordinates();
+                                                                        drag.set(PdfDrag::Moving {
+                                                                            id: aid.clone(),
+                                                                            last_norm: ((el.x as f32 / p_disp_w).clamp(0.0, 1.0), (el.y as f32 / p_disp_h).clamp(0.0, 1.0)),
+                                                                        });
+                                                                    },
+                                                                    rect {
+                                                                        x: "{ax}",
+                                                                        y: "{ay}",
+                                                                        width: "{bw}",
+                                                                        height: "{bh}",
+                                                                        fill: "transparent",
+                                                                        stroke: if is_sel { "#7c5cff" } else { "rgba(124,92,255,0.22)" },
+                                                                        stroke_dasharray: "4 3",
+                                                                        stroke_width: "1.5",
+                                                                    }
+                                                                    for st in strokes {
+                                                                        {
+                                                                            let d = if st.is_empty() {
+                                                                                String::new()
+                                                                            } else {
+                                                                                let mut s = format!("M {:.1} {:.1}", ax + st[0].0 * bw, ay + st[0].1 * bh);
+                                                                                for &(sx, sy) in &st[1..] {
+                                                                                    s.push_str(&format!(" L {:.1} {:.1}", ax + sx * bw, ay + sy * bh));
+                                                                                }
+                                                                                s
+                                                                            };
+                                                                            rsx! {
+                                                                                path {
+                                                                                    d: "{d}",
+                                                                                    fill: "none",
+                                                                                    stroke: "{css}",
+                                                                                    stroke_width: "2.6",
+                                                                                    stroke_linecap: "round",
+                                                                                    stroke_linejoin: "round",
+                                                                                }
+                                                                            }
                                                                         }
-                                                                        s
-                                                                    };
-                                                                    rsx! {
-                                                                        path {
-                                                                            d: "{sd}",
-                                                                            fill: "none",
-                                                                            stroke: "{css}",
-                                                                            stroke_width: "3",
-                                                                            stroke_linecap: "round",
-                                                                            stroke_linejoin: "round",
+                                                                    }
+                                                                    if let Some(sig_txt) = typed {
+                                                                        text {
+                                                                            x: "{ax + 12.0}",
+                                                                            y: "{ay + bh * 0.68}",
+                                                                            fill: "{css}",
+                                                                            font_size: "{(bh * 0.55).clamp(16.0, 44.0)}",
+                                                                            font_family: "Georgia, serif",
+                                                                            font_style: "italic",
+                                                                            "{sig_txt}"
                                                                         }
                                                                     }
                                                                 }
                                                             }
-                                                            if let Some(sig_txt) = typed {
-                                                                text {
-                                                                    x: "{ax + 8.0}",
-                                                                    y: "{ay + bh * 0.68}",
-                                                                    font_size: "{(bh * 0.55).clamp(18.0, 48.0)}",
-                                                                    font_style: "italic",
-                                                                    font_family: "Georgia, serif",
-                                                                    fill: "{css}",
-                                                                    "{sig_txt}"
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            // Active drag preview on this page
+                                            match drag() {
+                                                PdfDrag::Highlighting { page, start, curr } if page == p_num => {
+                                                    let x = start.0.min(curr.0) * 1000.0;
+                                                    let y = start.1.min(curr.1) * p_svg_vh;
+                                                    let w = (curr.0 - start.0).abs() * 1000.0;
+                                                    let h = (curr.1 - start.1).abs() * p_svg_vh;
+                                                    let css = rgb_to_css(highlight_color());
+                                                    rsx! {
+                                                        rect { x: "{x}", y: "{y}", width: "{w}", height: "{h}", fill: "{css}", fill_opacity: "0.35" }
+                                                    }
+                                                }
+                                                PdfDrag::Whiteout { page, start, curr } if page == p_num => {
+                                                    let x = start.0.min(curr.0) * 1000.0;
+                                                    let y = start.1.min(curr.1) * p_svg_vh;
+                                                    let w = (curr.0 - start.0).abs() * 1000.0;
+                                                    let h = (curr.1 - start.1).abs() * p_svg_vh;
+                                                    rsx! {
+                                                        rect { x: "{x}", y: "{y}", width: "{w}", height: "{h}", fill: "#ffffff", stroke: "#7c5cff", stroke_dasharray: "4 2", stroke_width: "1.5" }
+                                                    }
+                                                }
+                                                PdfDrag::Drawing { page, points } if page == p_num && points.len() >= 2 => {
+                                                    let mut d = format!("M {:.1} {:.1}", points[0].0 * 1000.0, points[0].1 * p_svg_vh);
+                                                    for &(px, py) in &points[1..] {
+                                                        d.push_str(&format!(" L {:.1} {:.1}", px * 1000.0, py * p_svg_vh));
+                                                    }
+                                                    let css = rgb_to_css(ink_color());
+                                                    rsx! {
+                                                        path { d: "{d}", fill: "none", stroke: "{css}", stroke_width: "3", stroke_linecap: "round", stroke_linejoin: "round" }
+                                                    }
+                                                }
+                                                _ => rsx! {},
+                                            }
+                                        }
+
+                                        // Inline Text Box input on this page
+                                        if mode() == PdfDisplayMode::Editor {
+                                            if let Some((tp, tx, ty)) = pending_text_pos() {
+                                                if tp == p_num {
+                                                    div {
+                                                        style: "left: {(tx * 100.0).min(75.0)}%; top: {(ty * 100.0).min(90.0)}%;",
+                                                        class: "absolute z-20 flex items-center gap-1 rounded-md border border-primary bg-popover p-1 shadow-md",
+                                                        onclick: move |e: MouseEvent| e.stop_propagation(),
+                                                        Input {
+                                                            size: InputSize::Sm,
+                                                            variant: InputVariant::Default,
+                                                            value: pending_text_val(),
+                                                            placeholder: "Type text...",
+                                                            class: "h-7 w-44 text-xs",
+                                                            on_value_change: move |v| pending_text_val.set(v),
+                                                            onkeydown: move |e: KeyboardEvent| {
+                                                                if e.key() == Key::Enter {
+                                                                    let val = pending_text_val().trim().to_string();
+                                                                    if !val.is_empty() {
+                                                                        let id = next_ann_id();
+                                                                        annotations.write().push(PdfAnnotation {
+                                                                            id: id.clone(),
+                                                                            page: p_num,
+                                                                            x: tx,
+                                                                            y: ty,
+                                                                            kind: PdfAnnotationKind::Text {
+                                                                                text: val,
+                                                                                font_size: text_size(),
+                                                                                color: ink_color(),
+                                                                            },
+                                                                        });
+                                                                        selected_ann.set(Some(id));
+                                                                    }
+                                                                    pending_text_pos.set(None);
+                                                                    tool.set(PdfTool::Select);
+                                                                } else if e.key() == Key::Escape {
+                                                                    pending_text_pos.set(None);
                                                                 }
-                                                            }
+                                                            },
+                                                        }
+                                                        Button {
+                                                            variant: ButtonVariant::Primary,
+                                                            size: ButtonSize::Xs,
+                                                            class: "h-7 px-2 text-xs",
+                                                            onclick: move |_| {
+                                                                let val = pending_text_val().trim().to_string();
+                                                                if !val.is_empty() {
+                                                                    let id = next_ann_id();
+                                                                    annotations.write().push(PdfAnnotation {
+                                                                        id: id.clone(),
+                                                                        page: p_num,
+                                                                        x: tx,
+                                                                        y: ty,
+                                                                        kind: PdfAnnotationKind::Text {
+                                                                            text: val,
+                                                                            font_size: text_size(),
+                                                                            color: ink_color(),
+                                                                        },
+                                                                    });
+                                                                    selected_ann.set(Some(id));
+                                                                }
+                                                                pending_text_pos.set(None);
+                                                                tool.set(PdfTool::Select);
+                                                            },
+                                                            "Add"
                                                         }
                                                     }
                                                 }
                                             }
                                         }
                                     }
-                                }
-                            }
-
-                            // Active drag preview
-                            match drag() {
-                                PdfDrag::Highlighting { start, curr } => {
-                                    let x = start.0.min(curr.0) * 1000.0;
-                                    let y = start.1.min(curr.1) * svg_vh;
-                                    let w = (curr.0 - start.0).abs() * 1000.0;
-                                    let h = (curr.1 - start.1).abs() * svg_vh;
-                                    let css = rgb_to_css(highlight_color());
-                                    rsx! {
-                                        rect { x: "{x}", y: "{y}", width: "{w}", height: "{h}", fill: "{css}", opacity: "0.38", pointer_events: "none" }
-                                    }
-                                }
-                                PdfDrag::Drawing { points } if points.len() >= 2 => {
-                                    let css = rgb_to_css(ink_color());
-                                    let mut d = format!("M {:.1} {:.1}", points[0].0 * 1000.0, points[0].1 * svg_vh);
-                                    for &(px, py) in &points[1..] {
-                                        d.push_str(&format!(" L {:.1} {:.1}", px * 1000.0, py * svg_vh));
-                                    }
-                                    rsx! {
-                                        path { d: "{d}", fill: "none", stroke: "{css}", stroke_width: "3.2", stroke_linecap: "round", stroke_linejoin: "round", pointer_events: "none" }
-                                    }
-                                }
-                                _ => rsx! {},
-                            }
-                        }
-
-                        // Inline text input popup
-                        if let Some((tx, ty)) = pending_text_pos() {
-                            div {
-                                style: "left: {tx * display_w}px; top: {ty * display_h}px;",
-                                class: "absolute z-30 flex items-center gap-1 rounded-lg border border-primary bg-popover p-1 shadow-sm",
-                                Input {
-                                    size: InputSize::Sm,
-                                    variant: InputVariant::Ghost,
-                                    placeholder: "Type text...",
-                                    onmounted: move |evt: MountedEvent| {
-                                        spawn(async move {
-                                            let _ = evt.set_focus(true).await;
-                                        });
-                                    },
-                                    class: "h-7 w-44 px-1.5 text-xs",
-                                    value: pending_text_val(),
-                                    on_value_change: move |v| pending_text_val.set(v),
-                                    onkeydown: move |e: KeyboardEvent| {
-                                        if e.key() == Key::Enter {
-                                            let val = pending_text_val().trim().to_string();
-                                            if !val.is_empty() {
-                                                let id = next_ann_id();
-                                                annotations.write().push(PdfAnnotation {
-                                                    id: id.clone(),
-                                                    page: cur_page,
-                                                    x: tx,
-                                                    y: ty,
-                                                    kind: PdfAnnotationKind::Text {
-                                                        text: val,
-                                                        font_size: text_size(),
-                                                        color: ink_color(),
-                                                    },
-                                                });
-                                                selected_ann.set(Some(id));
-                                            }
-                                            pending_text_pos.set(None);
-                                            tool.set(PdfTool::Select);
-                                        } else if e.key() == Key::Escape {
-                                            pending_text_pos.set(None);
-                                        }
-                                    },
-                                }
-                                Button {
-                                    variant: ButtonVariant::Primary,
-                                    size: ButtonSize::Xs,
-                                    class: "h-7 px-2 text-xs",
-                                    onclick: move |_| {
-                                        let val = pending_text_val().trim().to_string();
-                                        if !val.is_empty() {
-                                            let id = next_ann_id();
-                                            annotations.write().push(PdfAnnotation {
-                                                id: id.clone(),
-                                                page: cur_page,
-                                                x: tx,
-                                                y: ty,
-                                                kind: PdfAnnotationKind::Text {
-                                                    text: val,
-                                                    font_size: text_size(),
-                                                    color: ink_color(),
-                                                },
-                                            });
-                                            selected_ann.set(Some(id));
-                                        }
-                                        pending_text_pos.set(None);
-                                        tool.set(PdfTool::Select);
-                                    },
-                                    "Add"
                                 }
                             }
                         }
                     }
                 }
             } else {
-                div { class: "flex-1 min-h-0 overflow-y-auto px-10 py-8",
-                    div { class: "max-w-3xl mx-auto whitespace-pre-wrap text-sm leading-relaxed text-foreground",
+                div { class: "flex-1 min-h-0 w-full overflow-y-auto px-10 py-8",
+                    div { class: "max-w-3xl mx-auto whitespace-pre-wrap text-sm leading-relaxed text-foreground select-text",
                         "{extracted_text().unwrap_or_default()}"
                     }
                 }

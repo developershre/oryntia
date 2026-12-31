@@ -550,11 +550,13 @@ impl WorkspaceState {
         if stack.last().is_some_and(|last| last == &compressed) {
             return;
         }
-        if stack.len() >= 40 {
+        if stack.len() >= 25 {
             stack.remove(0);
         }
         stack.push(compressed);
-        self.note_redo_stack.write().clear();
+        let mut redo = self.note_redo_stack.write();
+        redo.clear();
+        redo.shrink_to_fit();
     }
 
     /// Undo the last edit to `active_note_content`.
@@ -567,7 +569,7 @@ impl WorkspaceState {
             if let Some(prev_content) = orynthia_core::decompress_text(&prev_bytes) {
                 let cur = (self.active_note_content)();
                 let mut redo = self.note_redo_stack.write();
-                if redo.len() >= 40 {
+                if redo.len() >= 25 {
                     redo.remove(0);
                 }
                 redo.push(orynthia_core::compress_text(&cur));

@@ -1,26 +1,24 @@
+mod find_replace;
+
+use self::find_replace::{count_find_matches, focus_find_match, replace_all_matches, replace_nth_match};
 use dioxus::desktop::use_window;
 use dioxus::prelude::*;
 use orynthia_core::DocumentKind;
-use ui::components::ui::badge::{Badge, BadgeVariant};
 use ui::components::ui::breadcrumb::{
     Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage,
 };
-use ui::components::ui::button::{button_class, Button, ButtonSize, ButtonVariant};
+use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};
 use ui::components::ui::context_menu::{
     ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator,
     ContextMenuShortcut, ContextMenuTrigger,
 };
-use ui::components::ui::density::use_density;
-use ui::components::ui::dropdown::{
-    Dropdown, DropdownContent, DropdownItem, DropdownLabel, DropdownSeparator, DropdownTrigger,
-};
 use ui::components::ui::kbd::Kbd;
-use ui::components::ui::overlay::{OverlayAlign, OverlaySide};
 use ui::icons::{
     ArrowDiagonalIcon, ArrowLeftIcon, ArrowRightIcon, BookOpenIcon, ChevronDownIcon,
     ChevronRightIcon, CloseIcon, CodeIcon, ColumnsIcon, CopyIcon, FilePlusIcon, FolderOpenIcon,
-    LinkIcon, MoreVerticalIcon, NetworkIcon, PencilIcon, PlusIcon, SearchIcon, SettingsIcon,
-    SparklesIcon, StarIcon, TrashIcon,
+    GridIcon, LinkIcon, MoreVerticalIcon, NetworkIcon, PanelLeftIcon, PanelRightIcon, PencilIcon,
+    PlusIcon, RedoIcon, SaveIcon, SearchIcon, SettingsIcon, SparklesIcon, StarIcon, TrashIcon,
+    TypeIcon, UndoIcon,
 };
 
 use crate::components::{DocumentView, LeftSidebar, RightSidebar};
@@ -163,158 +161,17 @@ pub fn Home() -> Element {
                                             }
                                         }
                                     }
-                                    if editable && doc_kind == DocumentKind::Markdown {
-                                        {
-                                            let note_rel_canvas = rel_path_for_menu.to_string_lossy().replace('\\', "/");
-                                            let density = use_density();
-                                            let hdr_trigger_cls = button_class(
-                                                ButtonVariant::Ghost,
-                                                ButtonSize::Sm,
-                                                density,
-                                                "h-7 px-2 text-[11px] text-muted-foreground hover:text-foreground gap-1",
-                                            );
-                                            let mut db_files: Vec<String> = Vec::new();
-                                            let mut canvas_files: Vec<String> = Vec::new();
-                                            fn collect_vault_links(
-                                                nodes: &[orynthia_core::VaultNode],
-                                                dbs: &mut Vec<String>,
-                                                canvases: &mut Vec<String>,
-                                            ) {
-                                                for n in nodes {
-                                                    match n {
-                                                        orynthia_core::VaultNode::Note { relative_path, kind: DocumentKind::Database, .. } if dbs.len() < 64 => {
-                                                            dbs.push(relative_path.to_string_lossy().replace('\\', "/"));
-                                                        }
-                                                        orynthia_core::VaultNode::Note { relative_path, kind: DocumentKind::Canvas, .. } if canvases.len() < 64 => {
-                                                            canvases.push(relative_path.to_string_lossy().replace('\\', "/"));
-                                                        }
-                                                        orynthia_core::VaultNode::Folder { children, .. } => collect_vault_links(children, dbs, canvases),
-                                                        _ => {}
-                                                    }
-                                                }
-                                            }
-                                            collect_vault_links(&(state.vault_tree)(), &mut db_files, &mut canvas_files);
-                                            db_files.sort();
-                                            canvas_files.sort();
-                                            let active_db_name = (state.db_schema)().name;
-                                            rsx! {
-                                                div { class: "h-4 w-px bg-border/70 mx-0.5" }
-                                                Dropdown {
-                                                    DropdownTrigger {
-                                                        class: hdr_trigger_cls.clone(),
-                                                        title: "Embed Database Schema (resizable)",
-                                                        LinkIcon { size: 12 }
-                                                        "Schema"
-                                                    }
-                                                    DropdownContent {
-                                                        side: OverlaySide::Bottom,
-                                                        align: OverlayAlign::End,
-                                                        side_offset: 6,
-                                                        class: "min-w-56 p-1",
-                                                        DropdownLabel { "Embed Database Schema" }
-                                                        DropdownSeparator {}
-                                                        DropdownItem {
-                                                            class: "justify-between gap-2 text-xs",
-                                                            onclick: move |_| {
-                                                                state.push_note_undo();
-                                                                let mut cur = (state.active_note_content)();
-                                                                if !cur.is_empty() && !cur.ends_with('\n') {
-                                                                    cur.push('\n');
-                                                                }
-                                                                cur.push_str("\n![[Schema|360]]\n");
-                                                                state.active_note_content.set(cur);
-                                                                state.is_dirty.set(true);
-                                                                state.notify("Embedded ![[Schema|360]] in note");
-                                                            },
-                                                            span { class: "font-mono truncate", "{active_db_name}" }
-                                                            Badge { variant: BadgeVariant::Default, class: "text-[9px] px-1 py-0 shrink-0", "Active" }
-                                                        }
-                                                        if !db_files.is_empty() {
-                                                            DropdownSeparator {}
-                                                            for dbf in db_files {
-                                                                {
-                                                                    let dbf_click = dbf.clone();
-                                                                    rsx! {
-                                                                        DropdownItem {
-                                                                            class: "justify-between gap-2 text-xs",
-                                                                            onclick: move |_| {
-                                                                                state.push_note_undo();
-                                                                                let mut cur = (state.active_note_content)();
-                                                                                if !cur.is_empty() && !cur.ends_with('\n') {
-                                                                                    cur.push('\n');
-                                                                                }
-                                                                                cur.push_str(&format!("\n![[{dbf_click}|360]]\n"));
-                                                                                state.active_note_content.set(cur);
-                                                                                state.is_dirty.set(true);
-                                                                                state.notify(format!("Embedded ![[{dbf_click}|360]]"));
-                                                                            },
-                                                                            span { class: "font-mono truncate", "{dbf}" }
-                                                                            Badge { variant: BadgeVariant::Secondary, class: "text-[9px] px-1 py-0 shrink-0", "DB" }
-                                                                        }
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                                Dropdown {
-                                                    DropdownTrigger {
-                                                        class: hdr_trigger_cls,
-                                                        title: "Connect Canvas (embed or send note)",
-                                                        NetworkIcon { size: 12 }
-                                                        "Canvas"
-                                                    }
-                                                    DropdownContent {
-                                                        side: OverlaySide::Bottom,
-                                                        align: OverlayAlign::End,
-                                                        side_offset: 6,
-                                                        class: "min-w-56 p-1",
-                                                        DropdownLabel { "Canvas Integration" }
-                                                        DropdownSeparator {}
-                                                        DropdownItem {
-                                                            class: "text-xs",
-                                                            onclick: move |_| {
-                                                                state.add_node_to_active_canvas(
-                                                                    orynthia_core::canvas::CanvasNodeKind::File {
-                                                                        file: note_rel_canvas.clone(),
-                                                                    },
-                                                                    300.0,
-                                                                    220.0,
-                                                                );
-                                                            },
-                                                            "Send Note to Canvas"
-                                                        }
-                                                        if !canvas_files.is_empty() {
-                                                            DropdownSeparator {}
-                                                            DropdownLabel { "Embed Canvas in Note" }
-                                                            for cf in canvas_files {
-                                                                {
-                                                                    let cf_click = cf.clone();
-                                                                    rsx! {
-                                                                        DropdownItem {
-                                                                            class: "justify-between gap-2 text-xs",
-                                                                            onclick: move |_| {
-                                                                                state.push_note_undo();
-                                                                                let mut cur = (state.active_note_content)();
-                                                                                if !cur.is_empty() && !cur.ends_with('\n') {
-                                                                                    cur.push('\n');
-                                                                                }
-                                                                                cur.push_str(&format!("\n![[{cf_click}|360]]\n"));
-                                                                                state.active_note_content.set(cur);
-                                                                                state.is_dirty.set(true);
-                                                                                state.notify(format!("Embedded ![[{cf_click}|360]]"));
-                                                                            },
-                                                                            span { class: "font-mono truncate", "{cf}" }
-                                                                            Badge { variant: BadgeVariant::Secondary, class: "text-[9px] px-1 py-0 shrink-0", "CANVAS" }
-                                                                        }
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
+                                    Button {
+                                        variant: if (state.graph_split_open)() { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                                        size: ButtonSize::Sm,
+                                        class: "h-7 px-2 text-[11px] text-muted-foreground hover:text-foreground gap-1",
+                                        title: "Knowledge Graph",
+                                        onclick: move |_| {
+                                            let next = !(state.graph_split_open)();
+                                            state.graph_split_open.set(next);
+                                        },
+                                        NetworkIcon { size: 12 }
+                                        "Graph"
                                     }
                                     Button {
                                         variant: if note_menu_open() { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
@@ -351,6 +208,18 @@ pub fn Home() -> Element {
                                                 span { class: "flex items-center gap-2.5",
                                                     BookOpenIcon { size: 14, class: if mode == EditorMode::Hybrid { "text-primary shrink-0" } else { "text-muted-foreground shrink-0" } }
                                                     "{tr.read}"
+                                                }
+                                            }
+                                            button {
+                                                r#type: "button",
+                                                class: "w-full flex items-center justify-between rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
+                                                onclick: move |_| {
+                                                    note_menu_open.set(false);
+                                                    state.active_page.set(ActivePage::Graph);
+                                                },
+                                                span { class: "flex items-center gap-2.5",
+                                                    NetworkIcon { size: 14, class: "text-muted-foreground shrink-0" }
+                                                    "Knowledge Graph"
                                                 }
                                             }
                                             if editable {
@@ -1036,45 +905,59 @@ pub fn Home() -> Element {
                 ContextMenuContent { class: "min-w-56",
                     ContextMenuLabel { "Create" }
                     ContextMenuItem {
+                        class: "gap-2",
                         onclick: move |_| {
                             state.create_untitled_note();
                         },
+                        FilePlusIcon { size: 13, class: "text-muted-foreground shrink-0" }
                         "New Note"
                         ContextMenuShortcut { "{kb.get(ShortcutAction::NewNote)}" }
                     }
                     if (state.plugin_canvas)() {
                         ContextMenuItem {
+                            class: "gap-2",
                             onclick: move |_| {
                                 state.create_untitled_canvas();
                             },
+                            NetworkIcon { size: 13, class: "text-muted-foreground shrink-0" }
                             "New Canvas"
                         }
                     }
                     if (state.plugin_templates)() {
                         ContextMenuItem {
+                            class: "gap-2",
                             onclick: move |_| {
                                 state.open_template_picker(crate::state::TemplatePickerMode::CreateNewNote);
                             },
+                            CopyIcon { size: 13, class: "text-muted-foreground shrink-0" }
                             "New from Template"
                         }
                     }
                     ContextMenuItem {
+                        class: "gap-2",
                         onclick: move |_| {
                             state.create_untitled_db_schema();
                         },
+                        GridIcon { size: 13, class: "text-muted-foreground shrink-0" }
                         "New Database Schema"
                     }
                     ContextMenuItem {
+                        class: "gap-2",
                         onclick: move |_| state.open_db_builder_tab(),
+                        GridIcon { size: 13, class: "text-muted-foreground shrink-0" }
                         "Database Builder"
                         ContextMenuShortcut { "{kb.get(ShortcutAction::OpenDbBuilder)}" }
                     }
                     ContextMenuItem {
+                        class: "gap-2",
                         onclick: move |_| state.new_tab(),
+                        PlusIcon { size: 13, class: "text-muted-foreground shrink-0" }
                         "New Tab"
                     }
                     ContextMenuItem {
+                        class: "gap-2",
                         onclick: move |_| state.open_vault_dialog(),
+                        FolderOpenIcon { size: 13, class: "text-muted-foreground shrink-0" }
                         "Open Vault..."
                     }
                     ContextMenuSeparator {}
@@ -1085,45 +968,98 @@ pub fn Home() -> Element {
                     }
                     if active_note.is_some() && editable {
                         ContextMenuItem {
+                            class: "gap-2",
                             disabled: (state.note_undo_stack)().is_empty(),
                             onclick: move |_| state.perform_edit_action("undo"),
+                            UndoIcon { size: 13, class: "text-muted-foreground shrink-0" }
                             "Undo"
                             ContextMenuShortcut { "{kb.get(ShortcutAction::Undo)}" }
                         }
                         ContextMenuItem {
+                            class: "gap-2",
                             disabled: (state.note_redo_stack)().is_empty(),
                             onclick: move |_| state.perform_edit_action("redo"),
+                            RedoIcon { size: 13, class: "text-muted-foreground shrink-0" }
                             "Redo"
                             ContextMenuShortcut { "{kb.get(ShortcutAction::Redo)}" }
                         }
                     }
                     if active_note.is_none() || editable {
                         ContextMenuItem {
+                            class: "gap-2",
                             onclick: move |_| state.perform_edit_action("cut"),
+                            svg {
+                                width: "13",
+                                height: "13",
+                                view_box: "0 0 24 24",
+                                fill: "none",
+                                stroke: "currentColor",
+                                stroke_width: "2",
+                                stroke_linecap: "round",
+                                stroke_linejoin: "round",
+                                class: "text-muted-foreground shrink-0",
+                                circle { cx: "6", cy: "6", r: "3" }
+                                circle { cx: "6", cy: "18", r: "3" }
+                                line { x1: "20", y1: "4", x2: "8.12", y2: "15.88" }
+                                line { x1: "14.47", y1: "14.48", x2: "20", y2: "20" }
+                                line { x1: "8.12", y1: "8.12", x2: "12", y2: "12" }
+                            }
                             "Cut"
                             ContextMenuShortcut { "Ctrl+X" }
                         }
                     }
                     ContextMenuItem {
+                        class: "gap-2",
                         onclick: move |_| state.perform_edit_action("copy"),
+                        CopyIcon { size: 13, class: "text-muted-foreground shrink-0" }
                         "Copy"
                         ContextMenuShortcut { "Ctrl+C" }
                     }
                     if active_note.is_none() || editable {
                         ContextMenuItem {
+                            class: "gap-2",
                             onclick: move |_| state.perform_edit_action("paste"),
+                            svg {
+                                width: "13",
+                                height: "13",
+                                view_box: "0 0 24 24",
+                                fill: "none",
+                                stroke: "currentColor",
+                                stroke_width: "2",
+                                stroke_linecap: "round",
+                                stroke_linejoin: "round",
+                                class: "text-muted-foreground shrink-0",
+                                rect { width: "8", height: "4", x: "8", y: "2", rx: "1", ry: "1" }
+                                path { d: "M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" }
+                            }
                             "Paste"
                             ContextMenuShortcut { "Ctrl+V" }
                         }
                     }
                     ContextMenuItem {
+                        class: "gap-2",
                         onclick: move |_| state.perform_edit_action("select_all"),
+                        svg {
+                            width: "13",
+                            height: "13",
+                            view_box: "0 0 24 24",
+                            fill: "none",
+                            stroke: "currentColor",
+                            stroke_width: "2",
+                            stroke_linecap: "round",
+                            stroke_linejoin: "round",
+                            class: "text-muted-foreground shrink-0",
+                            rect { width: "16", height: "16", x: "4", y: "4", rx: "2", stroke_dasharray: "3 3" }
+                            rect { width: "8", height: "8", x: "8", y: "8", rx: "1" }
+                        }
                         "Select All"
                         ContextMenuShortcut { "{kb.get(ShortcutAction::SelectAll)}" }
                     }
                     if active_note.is_some() && editable {
                         ContextMenuItem {
+                            class: "gap-2",
                             onclick: move |_| state.save_active_note(),
+                            SaveIcon { size: 13, class: "text-muted-foreground shrink-0" }
                             "Save Document"
                             ContextMenuShortcut { "{kb.get(ShortcutAction::Save)}" }
                         }
@@ -1136,12 +1072,16 @@ pub fn Home() -> Element {
                         ContextMenuSeparator {}
                         ContextMenuLabel { "Format" }
                         ContextMenuItem {
+                            class: "gap-2",
                             onclick: move |_| state.perform_edit_action("bold"),
+                            TypeIcon { size: 13, class: "text-muted-foreground shrink-0" }
                             "Bold"
                             ContextMenuShortcut { "Ctrl+B" }
                         }
                         ContextMenuItem {
+                            class: "gap-2",
                             onclick: move |_| state.perform_edit_action("italic"),
+                            PencilIcon { size: 13, class: "text-muted-foreground shrink-0" }
                             "Italic"
                             ContextMenuShortcut { "Ctrl+I" }
                         }
@@ -1150,25 +1090,31 @@ pub fn Home() -> Element {
                         ContextMenuSeparator {}
                         ContextMenuLabel { "View" }
                         ContextMenuItem {
+                            class: "gap-2",
                             onclick: move |_| {
                                 state.commit_block_edit();
                                 state.editor_mode.set(EditorMode::Hybrid);
                             },
+                            BookOpenIcon { size: 13, class: "text-muted-foreground shrink-0" }
                             "Preview Mode"
                         }
                         if editable {
                             ContextMenuItem {
+                                class: "gap-2",
                                 onclick: move |_| {
                                     state.commit_block_edit();
                                     state.editor_mode.set(EditorMode::Split);
                                 },
+                                ColumnsIcon { size: 13, class: "text-muted-foreground shrink-0" }
                                 "Split Mode"
                             }
                             ContextMenuItem {
+                                class: "gap-2",
                                 onclick: move |_| {
                                     state.commit_block_edit();
                                     state.editor_mode.set(EditorMode::Source);
                                 },
+                                CodeIcon { size: 13, class: "text-muted-foreground shrink-0" }
                                 "Source Mode"
                             }
                         }
@@ -1176,20 +1122,25 @@ pub fn Home() -> Element {
                     ContextMenuSeparator {}
                     ContextMenuLabel { "Workspace" }
                     ContextMenuItem {
+                        class: "gap-2",
                         onclick: move |_| {
                             let next = !(state.left_sidebar_open)();
                             state.left_sidebar_open.set(next);
                         },
+                        PanelLeftIcon { size: 13, class: "text-muted-foreground shrink-0" }
                         "Toggle Left Sidebar"
                     }
                     ContextMenuItem {
+                        class: "gap-2",
                         onclick: move |_| {
                             let next = !(state.right_sidebar_open)();
                             state.right_sidebar_open.set(next);
                         },
+                        PanelRightIcon { size: 13, class: "text-muted-foreground shrink-0" }
                         "Toggle Right Panel"
                     }
                     ContextMenuItem {
+                        class: "gap-2",
                         onclick: move |_| {
                             if (state.active_page)() == ActivePage::Workspace && (state.active_note_path)().is_some() {
                                 let next = !(state.graph_split_open)();
@@ -1198,11 +1149,14 @@ pub fn Home() -> Element {
                                 state.active_page.set(ActivePage::Graph);
                             }
                         },
+                        NetworkIcon { size: 13, class: "text-muted-foreground shrink-0" }
                         "Knowledge Graph"
                     }
                     ContextMenuSeparator {}
                     ContextMenuItem {
+                        class: "gap-2",
                         onclick: move |_| open_settings_window(&state, &win_settings),
+                        SettingsIcon { size: 13, class: "text-muted-foreground shrink-0" }
                         "Settings..."
                         ContextMenuShortcut { "{kb.get(ShortcutAction::OpenSettings)}" }
                     }
@@ -1257,121 +1211,3 @@ fn SecondarySplitPane(rel_path: std::path::PathBuf) -> Element {
     }
 }
 
-fn count_find_matches(content: &str, query: &str, match_case: bool) -> usize {
-    let q = query.trim();
-    if q.is_empty() {
-        return 0;
-    }
-    if match_case {
-        content.matches(q).count()
-    } else {
-        content.to_ascii_lowercase().matches(&q.to_ascii_lowercase()).count()
-    }
-}
-
-fn find_match_ranges(content: &str, query: &str, match_case: bool) -> Vec<(usize, usize)> {
-    let q = query.trim();
-    if q.is_empty() {
-        return Vec::new();
-    }
-    if match_case {
-        content.match_indices(q).map(|(i, m)| (i, i + m.len())).collect()
-    } else {
-        let lower_c = content.to_ascii_lowercase();
-        let lower_q = q.to_ascii_lowercase();
-        lower_c
-            .match_indices(&lower_q)
-            .filter_map(|(i, _)| content.get(i..i + q.len()).map(|_| (i, i + q.len())))
-            .collect()
-    }
-}
-
-fn replace_nth_match(
-    content: &str,
-    query: &str,
-    replacement: &str,
-    idx: usize,
-    match_case: bool,
-) -> String {
-    let ranges = find_match_ranges(content, query, match_case);
-    if ranges.is_empty() {
-        return content.to_string();
-    }
-    let (start, end) = ranges[idx % ranges.len()];
-    let mut out = String::with_capacity(content.len() + replacement.len());
-    out.push_str(&content[..start]);
-    out.push_str(replacement);
-    out.push_str(&content[end..]);
-    out
-}
-
-fn replace_all_matches(
-    content: &str,
-    query: &str,
-    replacement: &str,
-    match_case: bool,
-) -> String {
-    let ranges = find_match_ranges(content, query, match_case);
-    if ranges.is_empty() {
-        return content.to_string();
-    }
-    let mut out = String::with_capacity(content.len());
-    let mut last = 0;
-    for (start, end) in ranges {
-        out.push_str(&content[last..start]);
-        out.push_str(replacement);
-        last = end;
-    }
-    out.push_str(&content[last..]);
-    out
-}
-
-fn focus_find_match(idx: usize, query: &str, forward: bool, match_case: bool) {
-    let trimmed = query.trim();
-    if trimmed.is_empty() {
-        return;
-    }
-    let Ok(json_q) = serde_json::to_string(trimmed) else {
-        return;
-    };
-    let backwards = if forward { "false" } else { "true" };
-    let case_flag = if match_case { "true" } else { "false" };
-    let js = format!(
-        r#"requestAnimationFrame(() => {{
-            const marks = document.querySelectorAll('[data-find-match="true"]');
-            if (marks.length > 0) {{
-                marks.forEach((m) => {{
-                    m.removeAttribute('data-find-active');
-                    m.classList.remove('bg-orange-500/80', 'text-white', 'ring-1', 'ring-orange-400');
-                    m.classList.add('bg-yellow-400/35');
-                }});
-                const target = marks[{idx} % marks.length];
-                target.setAttribute('data-find-active', 'true');
-                target.classList.remove('bg-yellow-400/35');
-                target.classList.add('bg-orange-500/80', 'text-white', 'ring-1', 'ring-orange-400');
-                target.scrollIntoView({{ block: 'center', behavior: 'smooth' }});
-            }}
-            const ta = document.querySelector('textarea[data-note-editor="true"]');
-            if (ta && typeof ta.value === 'string') {{
-                const q = {json_q};
-                const hay = {case_flag} ? ta.value : ta.value.toLowerCase();
-                const needle = {case_flag} ? q : q.toLowerCase();
-                const positions = [];
-                let pos = 0;
-                while (needle.length > 0) {{
-                    const found = hay.indexOf(needle, pos);
-                    if (found === -1) break;
-                    positions.push(found);
-                    pos = found + needle.length;
-                }}
-                if (positions.length > 0) {{
-                    const start = positions[{idx} % positions.length];
-                    ta.setSelectionRange(start, start + q.length);
-                }}
-            }} else if (marks.length === 0 && window.find) {{
-                window.find({json_q}, {case_flag}, {backwards}, true, false, false, false);
-            }}
-        }});"#
-    );
-    let _ = document::eval(&js);
-}

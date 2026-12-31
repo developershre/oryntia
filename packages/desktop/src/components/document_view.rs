@@ -11,7 +11,10 @@ use ui::components::ui::badge::{Badge, BadgeVariant};
 use ui::components::ui::checkbox::Checkbox;
 use ui::components::ui::scroll_area::{ScrollArea, ScrollAreaOrientation, ScrollAreaViewport};
 use ui::components::ui::separator::Separator;
-use ui::icons::{HelpCircleIcon, InfoIcon, PencilIcon, SquareCheckIcon, StarIcon};
+use ui::icons::{
+    CalendarIcon, CloseIcon, HelpCircleIcon, InfoIcon, PencilIcon, PlusIcon, SquareCheckIcon,
+    StarIcon, TagIcon,
+};
 
 use crate::components::{MediaViewer, PdfViewer};
 use crate::editor::{
@@ -110,12 +113,8 @@ pub fn DocumentView() -> Element {
                         "flex-1 h-full flex flex-col min-h-0 overflow-y-auto"
                     },
                     div {
-                        style: if mode == EditorMode::Split {
-                            "max-width: 100%;".to_string()
-                        } else {
-                            width_style.clone()
-                        },
-                        class: "w-full mx-auto px-12 py-10 flex-1 flex flex-col min-h-0",
+                        style: "max-width: 100%;",
+                        class: "w-full px-5 py-4 flex-1 flex flex-col min-h-0",
                         if !page_title.is_empty() {
                             h1 { class: "text-3xl font-bold tracking-tight text-foreground mb-5 select-text",
                                 "{page_title}"
@@ -137,7 +136,7 @@ pub fn DocumentView() -> Element {
                                 },
                                 config: CmEditorConfig {
                                     font_size: font_size as u16,
-                                    line_wrapping: false,
+                                    line_wrapping: (state.word_wrap)(),
                                     show_line_numbers: false,
                                     ..Default::default()
                                 },
@@ -247,7 +246,7 @@ pub fn DocumentView() -> Element {
                             "data-print-note": "true",
                             tabindex: 0,
                             style: "{width_style} font-size: {font_size}px;",
-                            class: "px-12 py-10 mx-auto min-h-full w-full min-w-0 flex flex-col break-words [overflow-wrap:anywhere] select-text outline-none",
+                            class: "px-6 py-5 mx-auto min-h-full w-full min-w-0 flex flex-col break-words [overflow-wrap:anywhere] select-text outline-none",
                             onkeydown: move |e: KeyboardEvent| {
                                 if !editable || (state.editing_block_id)().is_some() {
                                     return;
@@ -1395,19 +1394,52 @@ fn render_block_preview(
 
     match &block.kind {
         BlockKind::Frontmatter { entries } => rsx! {
-            YamlCard { title: "Properties", entries: entries.clone() }
+            YamlCard { title: "Properties", entries: entries.clone(), editable }
         },
         BlockKind::YamlSection { entries } => rsx! {
-            YamlCard { title: "YAML", entries: entries.clone() }
+            YamlCard { title: "YAML", entries: entries.clone(), editable: false }
         },
-        BlockKind::Heading { level, text } => match level {
-            1 => {
-                rsx! { h1 { class: "text-2xl font-bold tracking-tight mt-5 mb-2 pb-1.5 border-b border-border/60", "{text}" } }
+        BlockKind::Heading { level, text } => {
+            let inline_spans = orynthia_core::parse_inline_line(text);
+            match level {
+                1 => rsx! {
+                    h1 { class: "text-2xl font-bold tracking-tight mt-5 mb-2 pb-1.5 border-b border-border/60",
+                        if let Some(ref sp) = inline_spans {
+                            {render_inline_spans(sp, state)}
+                        } else {
+                            "{text}"
+                        }
+                    }
+                },
+                2 => rsx! {
+                    h2 { class: "text-xl font-semibold tracking-tight mt-4 mb-1.5 pb-1 border-b border-border/45",
+                        if let Some(ref sp) = inline_spans {
+                            {render_inline_spans(sp, state)}
+                        } else {
+                            "{text}"
+                        }
+                    }
+                },
+                3 => rsx! {
+                    h3 { class: "text-lg font-semibold mt-3 mb-1",
+                        if let Some(ref sp) = inline_spans {
+                            {render_inline_spans(sp, state)}
+                        } else {
+                            "{text}"
+                        }
+                    }
+                },
+                _ => rsx! {
+                    h4 { class: "text-base font-semibold text-foreground/90 mt-2.5",
+                        if let Some(ref sp) = inline_spans {
+                            {render_inline_spans(sp, state)}
+                        } else {
+                            "{text}"
+                        }
+                    }
+                },
             }
-            2 => rsx! { h2 { class: "text-xl font-semibold tracking-tight mt-4 mb-1.5 pb-1 border-b border-border/45", "{text}" } },
-            3 => rsx! { h3 { class: "text-lg font-semibold mt-3 mb-1", "{text}" } },
-            _ => rsx! { h4 { class: "text-base font-semibold text-foreground/90 mt-2.5", "{text}" } },
-        },
+        }
         BlockKind::Paragraph { spans } => {
             let canvas_links = collect_canvas_wikilinks(spans, &state);
             let schema_links = collect_schema_wikilinks(spans, &state);
@@ -1668,22 +1700,49 @@ fn render_block_preview(
                 }
             }
         }
-        BlockKind::Blockquote { text } => rsx! {
-            blockquote { class: "border-l-2 border-primary/60 pl-4 italic text-sm text-muted-foreground",
-                "{text}"
+        BlockKind::Blockquote { text } => {
+            let inner_blocks = parse_document_blocks(DocumentKind::Markdown, text);
+            rsx! {
+                blockquote { class: "border-l-2 border-primary/60 pl-4 italic text-sm text-muted-foreground space-y-1.5",
+                    if inner_blocks.is_empty() {
+                        "{text}"
+                    } else {
+                        for ib in inner_blocks {
+                            {render_nested_markdown_block(&ib, state)}
+                        }
+                    }
+                }
             }
-        },
+        }
         BlockKind::Callout { kind, title, body } => {
             let (box_cls, title_cls) = callout_style(kind);
+            let title_spans = orynthia_core::parse_inline_line(title);
+            let body_blocks = if body.is_empty() {
+                Vec::new()
+            } else {
+                parse_document_blocks(DocumentKind::Markdown, body)
+            };
             rsx! {
                 div { class: "rounded-lg border-l-4 px-4 py-3 space-y-1.5 {box_cls}",
                     div { class: "flex items-center gap-2 text-xs font-semibold uppercase tracking-wide {title_cls}",
                         InfoIcon { size: 14 }
-                        span { "{title}" }
+                        span {
+                            if let Some(ref sp) = title_spans {
+                                {render_inline_spans(sp, state)}
+                            } else {
+                                "{title}"
+                            }
+                        }
                     }
                     if !body.is_empty() {
-                        div { class: "text-sm leading-relaxed text-foreground/90 whitespace-pre-wrap",
-                            "{body}"
+                        div { class: "text-sm leading-relaxed text-foreground/90 space-y-1.5",
+                            if body_blocks.is_empty() {
+                                "{body}"
+                            } else {
+                                for bb in body_blocks {
+                                    {render_nested_markdown_block(&bb, state)}
+                                }
+                            }
                         }
                     }
                 }
@@ -1843,6 +1902,83 @@ fn render_highlighted_text(text: &str, query: &str, match_case: bool) -> Element
     }
 }
 
+fn render_nested_markdown_block(
+    block: &orynthia_core::DocumentBlock,
+    state: WorkspaceState,
+) -> Element {
+    match &block.kind {
+        BlockKind::Paragraph { spans } => rsx! {
+            p { class: "text-sm leading-relaxed",
+                {render_inline_spans(spans, state)}
+            }
+        },
+        BlockKind::Heading { level, text } => {
+            let cls = match level {
+                1 => "text-lg font-bold",
+                2 => "text-base font-semibold",
+                _ => "text-sm font-semibold",
+            };
+            let sp = orynthia_core::parse_inline_line(text);
+            rsx! {
+                div { class: "{cls}",
+                    if let Some(ref s) = sp {
+                        {render_inline_spans(s, state)}
+                    } else {
+                        "{text}"
+                    }
+                }
+            }
+        }
+        BlockKind::List { ordered, items } => {
+            if *ordered {
+                rsx! {
+                    ol { class: "list-decimal pl-5 space-y-1 text-sm",
+                        for item in items {
+                            li {
+                                {render_inline_spans(&item.spans, state)}
+                            }
+                        }
+                    }
+                }
+            } else {
+                rsx! {
+                    ul { class: "list-disc pl-5 space-y-1 text-sm",
+                        for item in items {
+                            li {
+                                {render_inline_spans(&item.spans, state)}
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        BlockKind::Blockquote { text } => {
+            let nested = parse_document_blocks(DocumentKind::Markdown, text);
+            rsx! {
+                blockquote { class: "border-l-2 border-primary/50 pl-3 italic text-muted-foreground space-y-1",
+                    if nested.is_empty() {
+                        "{text}"
+                    } else {
+                        for nb in nested {
+                            {render_nested_markdown_block(&nb, state)}
+                        }
+                    }
+                }
+            }
+        }
+        BlockKind::CodeBlock { code, .. } => rsx! {
+            pre { class: "rounded bg-muted/60 p-2.5 text-xs font-mono overflow-x-auto", "{code}" }
+        },
+        BlockKind::HorizontalRule => rsx! { Separator { class: "my-1.5" } },
+        BlockKind::PlainText { text } => rsx! {
+            p { class: "text-sm leading-relaxed whitespace-pre-wrap", "{text}" }
+        },
+        _ => rsx! {
+            p { class: "text-sm leading-relaxed whitespace-pre-wrap", "{block.raw}" }
+        },
+    }
+}
+
 fn render_inline_spans(spans: &[InlineSpan], mut state: WorkspaceState) -> Element {
     let find_query = if (state.find_in_note_open)() {
         (state.find_in_note_query)()
@@ -1961,28 +2097,468 @@ fn render_inline_spans(spans: &[InlineSpan], mut state: WorkspaceState) -> Eleme
 }
 
 #[component]
-fn YamlCard(title: String, entries: Vec<YamlEntry>) -> Element {
+fn PropertyTypeIcon(key_name: String, value: String, has_items: bool) -> Element {
+    let k = key_name.to_ascii_lowercase();
+    if k == "tags" || k == "tag" {
+        return rsx! { TagIcon { size: 14, class: "text-muted-foreground/75 shrink-0".to_string() } };
+    }
+    if k == "aliases" || k == "alias" {
+        return rsx! {
+            svg {
+                width: "14",
+                height: "14",
+                view_box: "0 0 24 24",
+                fill: "none",
+                stroke: "currentColor",
+                stroke_width: "1.8",
+                stroke_linecap: "round",
+                stroke_linejoin: "round",
+                class: "text-muted-foreground/75 shrink-0",
+                polyline { points: "15 14 20 9 15 4" }
+                path { d: "M4 20v-7a4 4 0 0 1 4-4h12" }
+            }
+        };
+    }
+    let v = value.trim();
+    if !has_items && !v.is_empty() && v.parse::<f64>().is_ok() {
+        // 01 / 10 numeric icon matching Obsidian
+        return rsx! {
+            svg {
+                width: "14",
+                height: "14",
+                view_box: "0 0 24 24",
+                fill: "none",
+                stroke: "currentColor",
+                stroke_width: "1.8",
+                stroke_linecap: "round",
+                stroke_linejoin: "round",
+                class: "text-muted-foreground/75 shrink-0",
+                rect { x: "4", y: "3", width: "5", height: "7", rx: "1" }
+                path { d: "M15 3v7" }
+                path { d: "M6 14v7" }
+                rect { x: "13", y: "14", width: "5", height: "7", rx: "1" }
+            }
+        };
+    }
+    if !has_items && (v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("false")) {
+        return rsx! { SquareCheckIcon { size: 14, class: "text-muted-foreground/75 shrink-0".to_string() } };
+    }
+    if k.contains("date") || k == "created" || k == "updated" {
+        return rsx! { CalendarIcon { size: 14, class: "text-muted-foreground/75 shrink-0".to_string() } };
+    }
+    // Default text / list lines icon
     rsx! {
-        div { class: "rounded-lg border border-border bg-card/60 p-3 space-y-2",
-            div { class: "text-[11px] font-medium uppercase tracking-wider text-muted-foreground",
+        svg {
+            width: "14",
+            height: "14",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.8",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "text-muted-foreground/75 shrink-0",
+            line { x1: "4", y1: "6", x2: "20", y2: "6" }
+            line { x1: "4", y1: "12", x2: "16", y2: "12" }
+            line { x1: "4", y1: "18", x2: "12", y2: "18" }
+        }
+    }
+}
+
+fn serialize_frontmatter(entries: &[YamlEntry]) -> String {
+    if entries.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("---\n");
+    for e in entries {
+        if !e.items.is_empty() {
+            out.push_str(&format!("{}:\n", e.key));
+            for item in &e.items {
+                out.push_str(&format!("  - {item}\n"));
+            }
+        } else {
+            out.push_str(&format!("{}: {}\n", e.key, e.value));
+        }
+    }
+    out.push_str("---\n");
+    out
+}
+
+fn apply_frontmatter_update(
+    mut state: WorkspaceState,
+    entries: &[YamlEntry],
+    mutate: impl FnOnce(&mut Vec<YamlEntry>),
+) {
+    let mut next = entries.to_vec();
+    mutate(&mut next);
+    let cur = (state.active_note_content)();
+    let (fm_raw, _tags, body) = split_frontmatter_and_body(&cur);
+    let new_fm = serialize_frontmatter(&next);
+    let updated = if fm_raw.is_empty() {
+        format!("{new_fm}{cur}")
+    } else {
+        format!("{new_fm}{body}")
+    };
+    state.push_note_undo();
+    state.active_note_content.set(updated);
+    state.is_dirty.set(true);
+    state.refresh_active_metadata();
+}
+
+#[component]
+fn YamlCard(title: String, entries: Vec<YamlEntry>, #[props(default = false)] editable: bool) -> Element {
+    let mut state = use_context::<WorkspaceState>();
+    let mut editing_key = use_signal(|| Option::<String>::None);
+    let mut editing_val = use_signal(String::new);
+    let mut adding_item_for = use_signal(|| Option::<String>::None);
+    let mut new_item_val = use_signal(String::new);
+    let mut adding_prop = use_signal(|| false);
+    let mut new_key = use_signal(String::new);
+    let mut new_val = use_signal(String::new);
+    let mut last_trigger = use_signal(|| 0u64);
+
+    let trig = (state.trigger_add_property)();
+    if editable && title == "Properties" && trig != last_trigger() {
+        last_trigger.set(trig);
+        adding_prop.set(true);
+    }
+
+    let is_properties = title == "Properties";
+
+    rsx! {
+        div { class: "py-1.5 space-y-2 select-none",
+            div { class: "text-sm font-semibold text-foreground tracking-tight",
                 "{title}"
             }
-            div { class: "space-y-1.5 text-xs",
-                for entry in entries {
-                    div { class: "flex items-start gap-3",
-                        span { class: "w-28 shrink-0 font-mono text-muted-foreground truncate",
-                            "{entry.key}"
-                        }
-                        if !entry.items.is_empty() {
-                            div { class: "flex flex-wrap gap-1",
-                                for item in entry.items {
-                                    Badge { variant: BadgeVariant::Secondary, class: "text-[11px] px-1.5 py-0 font-normal",
-                                        "{item}"
+            div { class: "space-y-1 text-[13px]",
+                for entry in entries.iter().cloned() {
+                    {
+                        let key_str = entry.key.clone();
+                        let key_lower = key_str.to_ascii_lowercase();
+                        let is_tags = key_lower == "tags" || key_lower == "tag";
+                        let is_editing_this = editing_key().as_deref() == Some(key_str.as_str());
+                        let entries_for_edit = entries.clone();
+                        let entries_for_enter = entries.clone();
+                        let key_for_click = key_str.clone();
+                        let key_for_enter = key_str.clone();
+                        let key_for_span = key_str.clone();
+                        let key_for_add_item = key_str.clone();
+                        let key_for_add_btn = key_str.clone();
+                        let key_for_bool = key_str.clone();
+                        let key_for_del_prop = key_str.clone();
+                        let entries_for_add_item = entries.clone();
+                        let entries_for_bool = entries.clone();
+                        let entries_for_del_prop = entries.clone();
+                        let is_adding_item = adding_item_for().as_deref() == Some(key_str.as_str());
+                        let is_bool = entry.items.is_empty()
+                            && (entry.value.trim().eq_ignore_ascii_case("true")
+                                || entry.value.trim().eq_ignore_ascii_case("false"));
+                        let bool_checked = entry.value.trim().eq_ignore_ascii_case("true");
+                        let val_for_click = entry.value.clone();
+
+                        rsx! {
+                            div { class: "group flex items-start gap-3 py-0.5 rounded-md hover:bg-muted/35 px-1.5 -mx-1.5 transition-colors",
+                                div {
+                                    title: "{key_str}",
+                                    class: "w-36 shrink-0 flex items-center gap-2 text-muted-foreground pt-0.5 min-w-0",
+                                    PropertyTypeIcon {
+                                        key_name: key_str.clone(),
+                                        value: entry.value.clone(),
+                                        has_items: !entry.items.is_empty(),
+                                    }
+                                    span { class: "truncate", "{key_str}" }
+                                }
+                                div { class: "flex-1 min-w-0 flex flex-wrap items-center gap-1.5",
+                                    if !entry.items.is_empty() {
+                                        for (item_idx, item) in entry.items.iter().cloned().enumerate() {
+                                            {
+                                                let item_for_tag = item.clone();
+                                                let entries_for_rm = entries.clone();
+                                                let key_for_rm = key_str.clone();
+                                                rsx! {
+                                                    span {
+                                                        class: if is_tags {
+                                                            "inline-flex items-center gap-1 rounded-full bg-primary/12 text-primary px-2.5 py-0.5 text-xs font-medium"
+                                                        } else {
+                                                            "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-foreground/90 bg-muted/45 text-[13px]"
+                                                        },
+                                                        if is_tags {
+                                                            button {
+                                                                r#type: "button",
+                                                                class: "hover:underline cursor-pointer",
+                                                                onclick: move |e| {
+                                                                    e.stop_propagation();
+                                                                    state.left_sidebar_open.set(true);
+                                                                    state.left_panel.set(LeftPanel::Tags);
+                                                                    state.select_tag(Some(item_for_tag.clone()));
+                                                                },
+                                                                "{item}"
+                                                            }
+                                                        } else {
+                                                            span { "{item}" }
+                                                        }
+                                                        if editable && is_properties {
+                                                            button {
+                                                                r#type: "button",
+                                                                title: "Remove",
+                                                                class: "opacity-60 hover:opacity-100 cursor-pointer inline-flex items-center",
+                                                                onclick: move |e| {
+                                                                    e.stop_propagation();
+                                                                    apply_frontmatter_update(state, &entries_for_rm, |list| {
+                                                                        if let Some(target) = list.iter_mut().find(|x| x.key == key_for_rm) {
+                                                                            if item_idx < target.items.len() {
+                                                                                target.items.remove(item_idx);
+                                                                            }
+                                                                        }
+                                                                    });
+                                                                },
+                                                                CloseIcon { size: 11 }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if editable && is_properties {
+                                            if is_adding_item {
+                                                input {
+                                                    r#type: "text",
+                                                    autofocus: true,
+                                                    value: "{new_item_val}",
+                                                    placeholder: "Add...",
+                                                    class: "w-28 rounded-full border border-primary/60 bg-background px-2 py-0.5 text-xs text-foreground focus:outline-none",
+                                                    onclick: move |e| e.stop_propagation(),
+                                                    oninput: move |e| new_item_val.set(e.value()),
+                                                    onkeydown: move |e: KeyboardEvent| {
+                                                        if e.key() == Key::Enter {
+                                                            let item_txt = new_item_val().trim().trim_start_matches('#').to_string();
+                                                            let k = key_for_add_item.clone();
+                                                            if !item_txt.is_empty() {
+                                                                apply_frontmatter_update(state, &entries_for_add_item, |list| {
+                                                                    if let Some(target) = list.iter_mut().find(|x| x.key == k) {
+                                                                        if !target.items.iter().any(|x| x.eq_ignore_ascii_case(&item_txt)) {
+                                                                            target.items.push(item_txt);
+                                                                        }
+                                                                    }
+                                                                });
+                                                            }
+                                                            new_item_val.set(String::new());
+                                                            adding_item_for.set(None);
+                                                        } else if e.key() == Key::Escape {
+                                                            adding_item_for.set(None);
+                                                        }
+                                                    },
+                                                    onblur: move |_| {
+                                                        adding_item_for.set(None);
+                                                    },
+                                                }
+                                            } else {
+                                                button {
+                                                    r#type: "button",
+                                                    title: "Add item",
+                                                    class: "opacity-0 group-hover:opacity-100 inline-flex items-center justify-center h-5 w-5 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer transition-opacity",
+                                                    onclick: move |e| {
+                                                        e.stop_propagation();
+                                                        new_item_val.set(String::new());
+                                                        adding_item_for.set(Some(key_for_add_btn.clone()));
+                                                    },
+                                                    PlusIcon { size: 11 }
+                                                }
+                                            }
+                                        }
+                                    } else if is_bool && editable && is_properties {
+                                        div {
+                                            class: "inline-flex items-center",
+                                            onclick: move |e| e.stop_propagation(),
+                                            Checkbox {
+                                                checked: bool_checked,
+                                                on_checked_change: move |next_checked| {
+                                                    let k = key_for_bool.clone();
+                                                    apply_frontmatter_update(state, &entries_for_bool, |list| {
+                                                        if let Some(target) = list.iter_mut().find(|x| x.key == k) {
+                                                            target.value = if next_checked { "true" } else { "false" }.to_string();
+                                                        }
+                                                    });
+                                                },
+                                            }
+                                        }
+                                    } else if is_editing_this && editable && is_properties {
+                                        input {
+                                            r#type: "text",
+                                            autofocus: true,
+                                            value: "{editing_val}",
+                                            class: "w-full max-w-md rounded border border-primary/60 bg-background px-2 py-0.5 text-[13px] text-foreground focus:outline-none",
+                                            onclick: move |e| e.stop_propagation(),
+                                            oninput: move |e| editing_val.set(e.value()),
+                                            onkeydown: move |e: KeyboardEvent| {
+                                                if e.key() == Key::Enter {
+                                                    let next_v = editing_val().trim().to_string();
+                                                    let k = key_for_enter.clone();
+                                                    apply_frontmatter_update(state, &entries_for_enter, |list| {
+                                                        if let Some(target) = list.iter_mut().find(|x| x.key == k) {
+                                                            target.value = next_v;
+                                                        }
+                                                    });
+                                                    editing_key.set(None);
+                                                } else if e.key() == Key::Escape {
+                                                    editing_key.set(None);
+                                                }
+                                            },
+                                            onblur: move |_| {
+                                                let next_v = editing_val().trim().to_string();
+                                                let k = key_for_click.clone();
+                                                apply_frontmatter_update(state, &entries_for_edit, |list| {
+                                                    if let Some(target) = list.iter_mut().find(|x| x.key == k) {
+                                                        target.value = next_v;
+                                                    }
+                                                });
+                                                editing_key.set(None);
+                                            },
+                                        }
+                                    } else {
+                                        span {
+                                            class: if editable && is_properties {
+                                                "text-foreground/90 cursor-text hover:text-foreground min-h-[20px] inline-block"
+                                            } else {
+                                                "text-foreground/90"
+                                            },
+                                            onclick: move |e| {
+                                                if editable && is_properties {
+                                                    e.stop_propagation();
+                                                    editing_val.set(val_for_click.clone());
+                                                    editing_key.set(Some(key_for_span.clone()));
+                                                }
+                                            },
+                                            "{entry.value}"
+                                        }
+                                    }
+                                }
+                                if editable && is_properties {
+                                    button {
+                                        r#type: "button",
+                                        title: "Remove property",
+                                        class: "opacity-0 group-hover:opacity-100 p-0.5 rounded text-muted-foreground hover:text-destructive cursor-pointer transition-opacity shrink-0",
+                                        onclick: move |e| {
+                                            e.stop_propagation();
+                                            let k = key_for_del_prop.clone();
+                                            apply_frontmatter_update(state, &entries_for_del_prop, |list| {
+                                                list.retain(|x| x.key != k);
+                                            });
+                                        },
+                                        CloseIcon { size: 12 }
                                     }
                                 }
                             }
-                        } else {
-                            span { class: "text-foreground/90 font-mono", "{entry.value}" }
+                        }
+                    }
+                }
+
+                if editable && is_properties {
+                    if adding_prop() {
+                        {
+                            let entries_add = entries.clone();
+                            rsx! {
+                                div {
+                                    class: "flex items-center gap-2 pt-1",
+                                    onclick: move |e| e.stop_propagation(),
+                                    input {
+                                        r#type: "text",
+                                        value: "{new_key}",
+                                        placeholder: "Property name...",
+                                        class: "w-36 rounded border border-border bg-background px-2 py-1 text-xs text-foreground focus:outline-none focus:border-primary",
+                                        oninput: move |e| new_key.set(e.value()),
+                                    }
+                                    input {
+                                        r#type: "text",
+                                        value: "{new_val}",
+                                        placeholder: "Value...",
+                                        class: "flex-1 max-w-xs rounded border border-border bg-background px-2 py-1 text-xs text-foreground focus:outline-none focus:border-primary",
+                                        oninput: move |e| new_val.set(e.value()),
+                                        onkeydown: move |e: KeyboardEvent| {
+                                            if e.key() == Key::Enter {
+                                                let k = new_key().trim().to_string();
+                                                let v = new_val().trim().to_string();
+                                                if !k.is_empty() {
+                                                    let is_list = k.eq_ignore_ascii_case("tags")
+                                                        || k.eq_ignore_ascii_case("aliases")
+                                                        || v.contains(',');
+                                                    let items: Vec<String> = if is_list {
+                                                        v.split(',')
+                                                            .map(|s| s.trim().to_string())
+                                                            .filter(|s| !s.is_empty())
+                                                            .collect()
+                                                    } else {
+                                                        Vec::new()
+                                                    };
+                                                    apply_frontmatter_update(state, &entries_add, |list| {
+                                                        list.push(YamlEntry {
+                                                            key: k,
+                                                            value: if items.is_empty() { v } else { String::new() },
+                                                            items,
+                                                        });
+                                                    });
+                                                }
+                                                new_key.set(String::new());
+                                                new_val.set(String::new());
+                                                adding_prop.set(false);
+                                            } else if e.key() == Key::Escape {
+                                                adding_prop.set(false);
+                                            }
+                                        },
+                                    }
+                                    button {
+                                        r#type: "button",
+                                        class: "px-2 py-1 rounded bg-primary text-primary-foreground text-xs cursor-pointer",
+                                        onclick: move |_| {
+                                            let k = new_key().trim().to_string();
+                                            let v = new_val().trim().to_string();
+                                            if !k.is_empty() {
+                                                let is_list = k.eq_ignore_ascii_case("tags")
+                                                    || k.eq_ignore_ascii_case("aliases")
+                                                    || v.contains(',');
+                                                let items: Vec<String> = if is_list {
+                                                    v.split(',')
+                                                        .map(|s| s.trim().to_string())
+                                                        .filter(|s| !s.is_empty())
+                                                        .collect()
+                                                } else {
+                                                    Vec::new()
+                                                };
+                                                apply_frontmatter_update(state, &entries, |list| {
+                                                    list.push(YamlEntry {
+                                                        key: k,
+                                                        value: if items.is_empty() { v } else { String::new() },
+                                                        items,
+                                                    });
+                                                });
+                                            }
+                                            new_key.set(String::new());
+                                            new_val.set(String::new());
+                                            adding_prop.set(false);
+                                        },
+                                        "Add"
+                                    }
+                                    button {
+                                        r#type: "button",
+                                        class: "px-2 py-1 rounded text-xs text-muted-foreground hover:text-foreground cursor-pointer",
+                                        onclick: move |_| adding_prop.set(false),
+                                        "Cancel"
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        button {
+                            r#type: "button",
+                            class: "inline-flex items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground py-1 px-1.5 -mx-1.5 rounded hover:bg-muted/45 cursor-pointer transition-colors",
+                            onclick: move |e| {
+                                e.stop_propagation();
+                                new_key.set(String::new());
+                                new_val.set(String::new());
+                                adding_prop.set(true);
+                            },
+                            PlusIcon { size: 14 }
+                            span { "Add property" }
                         }
                     }
                 }
@@ -5680,6 +6256,28 @@ pub fn DbSchemaPreviewSurface(
                         },
                         "Reset"
                     }
+                }
+            }
+        }
+    }
+}
+
+
+/// Read-only rendered Markdown preview surface used in template preview dialogs.
+#[component]
+pub fn MarkdownPreviewSurface(
+    content: String,
+    #[props(default = 14)] font_size: u32,
+) -> Element {
+    let state = use_context::<WorkspaceState>();
+    let blocks = parse_document_blocks(DocumentKind::Markdown, &content);
+    rsx! {
+        div {
+            style: "font-size: {font_size}px;",
+            class: "h-full w-full overflow-y-auto overflow-x-hidden px-5 py-4 space-y-2.5 text-foreground break-words [overflow-wrap:anywhere] select-text",
+            for block in blocks {
+                div { key: "tpl-blk-{block.id}",
+                    { render_block_preview(&block, state, false, font_size) }
                 }
             }
         }

@@ -69,8 +69,6 @@ fn VaultManagerWindow(dark_mode: bool) -> Element {
     let theme_cls = if dark_mode { "dark " } else { "" };
 
     rsx! {
-        document::Link { rel: "stylesheet", href: ui::TAILWIND_CSS }
-        document::Link { rel: "stylesheet", href: crate::MAIN_CSS }
         div {
             tabindex: 0,
             class: "{theme_cls}h-screen w-screen overflow-hidden flex flex-col bg-background text-foreground outline-none border border-border",

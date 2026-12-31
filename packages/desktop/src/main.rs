@@ -24,7 +24,7 @@ mod keybindings;
 mod state;
 mod views;
 
-pub(crate) const MAIN_CSS: Asset = asset!("/assets/main.css");
+pub(crate) const MAIN_CSS_TEXT: &str = include_str!("../assets/main.css");
 pub(crate) const APP_LOGO: Asset = asset!("/assets/logo.png");
 pub(crate) const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -160,10 +160,16 @@ pub(crate) fn schedule_center_window(window: DesktopContext, logical_w: f64, log
 
 pub(crate) fn windows_gpu_args(hw_accel: bool) -> &'static str {
     if hw_accel {
-        "--enable-gpu-rasterization --ignore-gpu-blocklist --in-process-gpu --num-raster-threads=1 --enable-low-end-device-mode --renderer-process-limit=1 --disable-site-isolation-trials --js-flags=\"--max-old-space-size=24 --optimize-for-size\" --disk-cache-size=2097152 --media-cache-size=524288 --disable-background-networking --disable-sync --no-pings --disable-default-apps --disable-extensions --disable-features=Translate,BackForwardCache,MediaRouter,OptimizationHints,CalculateNativeWinOcclusion,AutofillServerCommunication,CertificateTransparencyComponentUpdater,SitePerProcess,IsolateOrigins"
+        "--num-raster-threads=1 --enable-low-end-device-mode --renderer-process-limit=1 --disable-site-isolation-trials --js-flags=\"--expose-gc --max-old-space-size=16 --optimize-for-size\" --disk-cache-size=524288 --media-cache-size=131072 --disable-gpu-shader-disk-cache --disable-backing-store-limit --disable-background-networking --disable-sync --no-pings --disable-default-apps --disable-extensions --disable-features=Translate,BackForwardCache,MediaRouter,OptimizationHints,CalculateNativeWinOcclusion,AutofillServerCommunication,CertificateTransparencyComponentUpdater,SitePerProcess,IsolateOrigins,Prerender2,InterestFeedContentSuggestions"
     } else {
-        "--disable-gpu --disable-gpu-compositing --in-process-gpu --num-raster-threads=1 --enable-low-end-device-mode --renderer-process-limit=1 --disable-site-isolation-trials --js-flags=\"--max-old-space-size=24 --optimize-for-size\" --disk-cache-size=2097152 --media-cache-size=524288 --disable-background-networking --disable-sync --no-pings --disable-default-apps --disable-extensions --disable-features=Translate,BackForwardCache,MediaRouter,OptimizationHints,CalculateNativeWinOcclusion,AutofillServerCommunication,CertificateTransparencyComponentUpdater,SitePerProcess,IsolateOrigins"
+        "--disable-gpu --disable-gpu-compositing --num-raster-threads=1 --enable-low-end-device-mode --renderer-process-limit=1 --disable-site-isolation-trials --js-flags=\"--expose-gc --max-old-space-size=16 --optimize-for-size\" --disk-cache-size=524288 --media-cache-size=131072 --disable-gpu-shader-disk-cache --disable-backing-store-limit --disable-background-networking --disable-sync --no-pings --disable-default-apps --disable-extensions --disable-features=Translate,BackForwardCache,MediaRouter,OptimizationHints,CalculateNativeWinOcclusion,AutofillServerCommunication,CertificateTransparencyComponentUpdater,SitePerProcess,IsolateOrigins,Prerender2,InterestFeedContentSuggestions"
     }
+}
+
+/// Trigger V8 JavaScript garbage collection (when inside WebView) and trim OS heap pages.
+pub(crate) fn run_gc_and_trim() {
+    let _ = dioxus::document::eval("if (window.gc) { try { window.gc(); } catch (_) {} }");
+    trim_process_memory();
 }
 
 /// Ask the OS / allocator to return unused heap pages from the desktop process after heavy operations.
@@ -245,13 +251,20 @@ pub(crate) fn desktop_window_config(window: WindowBuilder, hw_accel: bool) -> Co
         .with_data_directory(state::webview_data_dir())
         .with_windows_browser_args(windows_gpu_args(hw_accel));
 
-    #[cfg(debug_assertions)]
-    {
-        cfg = cfg.with_custom_head(
-            "<script>document.addEventListener('contextmenu',function(e){e.preventDefault();},false);</script>"
-                .to_string(),
-        );
-    }
+    let head = if cfg!(debug_assertions) {
+        format!(
+            "<style>{}</style><style>{}</style><script>document.addEventListener('contextmenu',function(e){{e.preventDefault();}},false);</script>",
+            ui::TAILWIND_CSS_TEXT,
+            MAIN_CSS_TEXT
+        )
+    } else {
+        format!(
+            "<style>{}</style><style>{}</style>",
+            ui::TAILWIND_CSS_TEXT,
+            MAIN_CSS_TEXT
+        )
+    };
+    cfg = cfg.with_custom_head(head);
 
     if let Some(icon) = load_app_icon() {
         cfg = cfg.with_icon(icon);
@@ -458,11 +471,17 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
     let mut cmd_query = use_signal(String::new);
     let mut cmd_selected = use_signal(|| 0usize);
     let mut goto_line_input = use_signal(String::new);
-    rsx! {
-        // Global app resources
-        document::Link { rel: "stylesheet", href: ui::TAILWIND_CSS }
-        document::Link { rel: "stylesheet", href: MAIN_CSS }
+    // Periodic idle garbage collection + working-set trim so long sessions stay under low RAM.
+    use_effect(move || {
+        spawn(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(45)).await;
+                run_gc_and_trim();
+            }
+        });
+    });
 
+    rsx! {
         div {
             tabindex: 0,
             class: {
@@ -844,8 +863,29 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
             } else {
                 DesktopTitlebar {}
 
-                main { class: "flex-1 flex min-h-0 overflow-hidden",
+                main { class: "flex-1 flex min-h-0 overflow-hidden relative",
                     Home {}
+                    if let Some(loading_msg) = (state.loading_message)() {
+                        div { class: "absolute inset-0 z-30 flex flex-col items-center justify-center bg-background/95 backdrop-blur-xs gap-3 select-none",
+                            svg {
+                                width: "28",
+                                height: "28",
+                                view_box: "0 0 24 24",
+                                fill: "none",
+                                stroke: "currentColor",
+                                stroke_width: "2",
+                                stroke_linecap: "round",
+                                class: "animate-spin text-primary",
+                                path { d: "M21 12a9 9 0 1 1-6.219-8.56" }
+                            }
+                            div { class: "text-center space-y-1",
+                                p { class: "text-sm font-medium text-foreground", "{loading_msg}" }
+                                p { class: "text-xs text-muted-foreground",
+                                    "Preparing vault index and workspace..."
+                                }
+                            }
+                        }
+                    }
                 }
             }
 

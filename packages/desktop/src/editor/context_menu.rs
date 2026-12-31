@@ -1,10 +1,10 @@
 use dioxus::prelude::*;
 use ui::icons::{
     ArrowRightIcon, ChevronDownIcon, CloseIcon, CodeIcon, ColumnsIcon, CopyIcon, GridIcon,
-    LinkIcon, RedoIcon, SaveIcon, SearchIcon, SquareCheckIcon, UndoIcon,
+    LinkIcon, NetworkIcon, RedoIcon, SaveIcon, SearchIcon, SquareCheckIcon, UndoIcon,
 };
 
-use crate::state::{EditorMode, WorkspaceState};
+use crate::state::{ActivePage, EditorMode, WorkspaceState};
 
 const CHECKBOX_OPTIONS: &[(&str, &str, &str)] = &[
     ("Task Checkbox", "- [ ]", "\n- [ ] "),
@@ -225,6 +225,25 @@ fn MinusRuleSvg() -> Element {
     }
 }
 
+#[component]
+fn DatabaseSchemaSvg() -> Element {
+    rsx! {
+        svg {
+            width: "13",
+            height: "13",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            ellipse { cx: "12", cy: "5", rx: "9", ry: "3" }
+            path { d: "M3 5v14a9 3 0 0 0 18 0V5" }
+            path { d: "M3 12a9 3 0 0 0 18 0" }
+        }
+    }
+}
+
 /// Microsoft Word-inspired floating Mini Toolbar + compact searchable Context Menu.
 #[component]
 pub fn EditorContextMenu(
@@ -238,6 +257,50 @@ pub fn EditorContextMenu(
     let mut menu_query = use_signal(String::new);
     let mut toolbar_cb_open = use_signal(|| false);
     let mut toolbar_tbl_open = use_signal(|| false);
+    let mut toolbar_schema_open = use_signal(|| false);
+    let mut toolbar_canvas_open = use_signal(|| false);
+
+    let (db_files, canvas_files, active_db_name, active_note_rel) = if let Some(ref ws) = workspace {
+        let mut dbs: Vec<String> = Vec::new();
+        let mut canvases: Vec<String> = Vec::new();
+        fn collect_vault_links(
+            nodes: &[orynthia_core::VaultNode],
+            dbs: &mut Vec<String>,
+            canvases: &mut Vec<String>,
+        ) {
+            for n in nodes {
+                match n {
+                    orynthia_core::VaultNode::Note {
+                        relative_path,
+                        kind: orynthia_core::DocumentKind::Database,
+                        ..
+                    } if dbs.len() < 64 => {
+                        dbs.push(relative_path.to_string_lossy().replace('\\', "/"));
+                    }
+                    orynthia_core::VaultNode::Note {
+                        relative_path,
+                        kind: orynthia_core::DocumentKind::Canvas,
+                        ..
+                    } if canvases.len() < 64 => {
+                        canvases.push(relative_path.to_string_lossy().replace('\\', "/"));
+                    }
+                    orynthia_core::VaultNode::Folder { children, .. } => {
+                        collect_vault_links(children, dbs, canvases);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        collect_vault_links(&(ws.vault_tree)(), &mut dbs, &mut canvases);
+        dbs.sort();
+        canvases.sort();
+        let db_name = (ws.db_schema)().name;
+        let note_rel = (ws.active_note_path)()
+            .map(|p| p.to_string_lossy().replace('\\', "/"));
+        (dbs, canvases, db_name, note_rel)
+    } else {
+        (Vec::new(), Vec::new(), "Schema".to_string(), None)
+    };
     let q = menu_query().trim().to_ascii_lowercase();
     let font_sz = workspace
         .as_ref()
@@ -268,10 +331,20 @@ pub fn EditorContextMenu(
     };
     let show_find = q.is_empty() || "find & replace".contains(&q) || "find replace".contains(&q);
     let show_goto = q.is_empty() || "go to line".contains(&q);
+    let show_graph = q.is_empty() || "knowledge graph".contains(&q);
+    let show_embed_schema = q.is_empty() || "embed schema".contains(&q) || "database schema".contains(&q);
+    let show_send_canvas = q.is_empty() || "send note to canvas".contains(&q) || "canvas".contains(&q);
     let show_mode = q.is_empty() || mode_label.to_ascii_lowercase().contains(&q);
     let show_wrap = q.is_empty() || "word wrap".contains(&q);
     let show_save = q.is_empty() || "save document".contains(&q);
-    let has_doc_group = show_find || show_goto || show_mode || show_wrap || show_save;
+    let has_doc_group = show_find
+        || show_goto
+        || show_graph
+        || show_embed_schema
+        || show_send_canvas
+        || show_mode
+        || show_wrap
+        || show_save;
 
     rsx! {
         // Backdrop
@@ -321,6 +394,8 @@ pub fn EditorContextMenu(
                             class: "px-1.5 py-1 rounded-md hover:bg-accent cursor-pointer flex items-center gap-0.5 transition-colors",
                             onclick: move |_| {
                                 toolbar_tbl_open.set(false);
+                                toolbar_schema_open.set(false);
+                                toolbar_canvas_open.set(false);
                                 toolbar_cb_open.set(!toolbar_cb_open());
                             },
                             SquareCheckIcon { size: 13 }
@@ -350,6 +425,8 @@ pub fn EditorContextMenu(
                             class: "px-1.5 py-1 rounded-md hover:bg-accent cursor-pointer flex items-center gap-0.5 transition-colors",
                             onclick: move |_| {
                                 toolbar_cb_open.set(false);
+                                toolbar_schema_open.set(false);
+                                toolbar_canvas_open.set(false);
                                 toolbar_tbl_open.set(!toolbar_tbl_open());
                             },
                             GridIcon { size: 13 }
@@ -477,6 +554,133 @@ pub fn EditorContextMenu(
                                 on_insert.call("\n---\n".to_string());
                             },
                             MinusRuleSvg {}
+                        }
+                        if workspace.is_some() {
+                            div { class: "w-px h-3.5 bg-border/60 mx-0.5" }
+                            div { class: "relative",
+                                button {
+                                    r#type: "button",
+                                    title: "Embed Database Schema",
+                                    class: "px-1.5 py-1 rounded-md hover:bg-accent cursor-pointer transition-colors flex items-center",
+                                    onclick: move |_| {
+                                        toolbar_cb_open.set(false);
+                                        toolbar_tbl_open.set(false);
+                                        toolbar_canvas_open.set(false);
+                                        toolbar_schema_open.set(!toolbar_schema_open());
+                                    },
+                                    DatabaseSchemaSvg {}
+                                }
+                                if toolbar_schema_open() {
+                                    div {
+                                        class: "absolute right-0 top-full mt-1.5 z-50 w-56 max-h-64 overflow-y-auto rounded-lg border border-border/80 bg-popover text-popover-foreground py-1 text-[11px]",
+                                        div { class: "px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground",
+                                            "Embed Database Schema"
+                                        }
+                                        button {
+                                            r#type: "button",
+                                            class: "w-full flex items-center justify-between gap-2 px-3 py-1.5 text-left hover:bg-accent cursor-pointer transition-colors",
+                                            onclick: move |_| {
+                                                toolbar_schema_open.set(false);
+                                                on_close.call(());
+                                                on_insert.call("\n![[Schema|360]]\n".to_string());
+                                            },
+                                            span { class: "font-mono truncate", "{active_db_name}" }
+                                            span { class: "text-[9px] px-1 py-0.5 rounded bg-primary/15 text-primary font-medium shrink-0",
+                                                "Active"
+                                            }
+                                        }
+                                        if !db_files.is_empty() {
+                                            div { class: "my-1 border-t border-border/50" }
+                                            for dbf in db_files.iter().cloned() {
+                                                {
+                                                    let dbf_click = dbf.clone();
+                                                    rsx! {
+                                                        button {
+                                                            r#type: "button",
+                                                            class: "w-full flex items-center justify-between gap-2 px-3 py-1.5 text-left hover:bg-accent cursor-pointer transition-colors",
+                                                            onclick: move |_| {
+                                                                toolbar_schema_open.set(false);
+                                                                on_close.call(());
+                                                                on_insert.call(format!("\n![[{dbf_click}|360]]\n"));
+                                                            },
+                                                            span { class: "font-mono truncate", "{dbf}" }
+                                                            span { class: "text-[9px] px-1 py-0.5 rounded bg-muted text-muted-foreground font-medium shrink-0",
+                                                                "DB"
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            div { class: "relative",
+                                button {
+                                    r#type: "button",
+                                    title: "Canvas Integration",
+                                    class: "px-1.5 py-1 rounded-md hover:bg-accent cursor-pointer transition-colors flex items-center",
+                                    onclick: move |_| {
+                                        toolbar_cb_open.set(false);
+                                        toolbar_tbl_open.set(false);
+                                        toolbar_schema_open.set(false);
+                                        toolbar_canvas_open.set(!toolbar_canvas_open());
+                                    },
+                                    NetworkIcon { size: 13 }
+                                }
+                                if toolbar_canvas_open() {
+                                    div {
+                                        class: "absolute right-0 top-full mt-1.5 z-50 w-56 max-h-64 overflow-y-auto rounded-lg border border-border/80 bg-popover text-popover-foreground py-1 text-[11px]",
+                                        div { class: "px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground",
+                                            "Canvas Integration"
+                                        }
+                                        if let (Some(mut ws), Some(rel)) = (workspace, active_note_rel.clone()) {
+                                            button {
+                                                r#type: "button",
+                                                class: "w-full flex items-center justify-between gap-2 px-3 py-1.5 text-left hover:bg-accent cursor-pointer transition-colors",
+                                                onclick: move |_| {
+                                                    toolbar_canvas_open.set(false);
+                                                    on_close.call(());
+                                                    ws.add_node_to_active_canvas(
+                                                        orynthia_core::canvas::CanvasNodeKind::File {
+                                                            file: rel.clone(),
+                                                        },
+                                                        300.0,
+                                                        220.0,
+                                                    );
+                                                },
+                                                span { "Send Note to Canvas" }
+                                            }
+                                        }
+                                        if !canvas_files.is_empty() {
+                                            div { class: "my-1 border-t border-border/50" }
+                                            div { class: "px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground",
+                                                "Embed Canvas in Note"
+                                            }
+                                            for cf in canvas_files.iter().cloned() {
+                                                {
+                                                    let cf_click = cf.clone();
+                                                    rsx! {
+                                                        button {
+                                                            r#type: "button",
+                                                            class: "w-full flex items-center justify-between gap-2 px-3 py-1.5 text-left hover:bg-accent cursor-pointer transition-colors",
+                                                            onclick: move |_| {
+                                                                toolbar_canvas_open.set(false);
+                                                                on_close.call(());
+                                                                on_insert.call(format!("\n![[{cf_click}|360]]\n"));
+                                                            },
+                                                            span { class: "font-mono truncate", "{cf}" }
+                                                            span { class: "text-[9px] px-1 py-0.5 rounded bg-muted text-muted-foreground font-medium shrink-0",
+                                                                "CANVAS"
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -658,6 +862,108 @@ pub fn EditorContextMenu(
                                     span { "Go to Line..." }
                                 }
                                 span { class: "text-[10px] text-muted-foreground font-mono", "Ctrl+G" }
+                            }
+                        }
+                        if show_graph {
+                            button {
+                                r#type: "button",
+                                class: "w-full flex items-center justify-between px-3 py-1.5 text-left hover:bg-accent cursor-pointer transition-colors",
+                                onclick: move |_| {
+                                    on_close.call(());
+                                    ws.active_page.set(ActivePage::Graph);
+                                },
+                                span { class: "flex items-center gap-2.5",
+                                    span { class: "w-4 flex items-center justify-center text-muted-foreground",
+                                        NetworkIcon { size: 13 }
+                                    }
+                                    span { "Knowledge Graph" }
+                                }
+                                span { class: "text-[10px] text-muted-foreground font-mono", "Ctrl+G" }
+                            }
+                        }
+                        if show_embed_schema {
+                            button {
+                                r#type: "button",
+                                class: "w-full flex items-center justify-between px-3 py-1.5 text-left hover:bg-accent cursor-pointer transition-colors",
+                                onclick: move |_| {
+                                    on_close.call(());
+                                    on_insert.call("\n![[Schema|360]]\n".to_string());
+                                },
+                                span { class: "flex items-center gap-2.5 min-w-0",
+                                    span { class: "w-4 flex items-center justify-center text-muted-foreground shrink-0",
+                                        LinkIcon { size: 13 }
+                                    }
+                                    span { class: "truncate", "Embed Schema ({active_db_name})" }
+                                }
+                                span { class: "text-[10px] text-muted-foreground font-mono shrink-0", "Schema" }
+                            }
+                            for dbf in db_files.iter().cloned() {
+                                {
+                                    let dbf_click = dbf.clone();
+                                    rsx! {
+                                        button {
+                                            r#type: "button",
+                                            class: "w-full flex items-center justify-between px-3 py-1.5 text-left hover:bg-accent cursor-pointer transition-colors",
+                                            onclick: move |_| {
+                                                on_close.call(());
+                                                on_insert.call(format!("\n![[{dbf_click}|360]]\n"));
+                                            },
+                                            span { class: "flex items-center gap-2.5 min-w-0",
+                                                span { class: "w-4 flex items-center justify-center text-muted-foreground shrink-0",
+                                                    LinkIcon { size: 13 }
+                                                }
+                                                span { class: "truncate", "Embed {dbf}" }
+                                            }
+                                            span { class: "text-[10px] text-muted-foreground font-mono shrink-0", "DB" }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if show_send_canvas {
+                            if let Some(rel) = active_note_rel.clone() {
+                                button {
+                                    r#type: "button",
+                                    class: "w-full flex items-center justify-between px-3 py-1.5 text-left hover:bg-accent cursor-pointer transition-colors",
+                                    onclick: move |_| {
+                                        on_close.call(());
+                                        ws.add_node_to_active_canvas(
+                                            orynthia_core::canvas::CanvasNodeKind::File {
+                                                file: rel.clone(),
+                                            },
+                                            300.0,
+                                            220.0,
+                                        );
+                                    },
+                                    span { class: "flex items-center gap-2.5",
+                                        span { class: "w-4 flex items-center justify-center text-muted-foreground",
+                                            NetworkIcon { size: 13 }
+                                        }
+                                        span { "Send Note to Canvas" }
+                                    }
+                                }
+                            }
+                            for cf in canvas_files.iter().cloned() {
+                                {
+                                    let cf_click = cf.clone();
+                                    rsx! {
+                                        button {
+                                            r#type: "button",
+                                            class: "w-full flex items-center justify-between px-3 py-1.5 text-left hover:bg-accent cursor-pointer transition-colors",
+                                            onclick: move |_| {
+                                                on_close.call(());
+                                                on_insert.call(format!("\n![[{cf_click}|360]]\n"));
+                                            },
+                                            span { class: "flex items-center gap-2.5 min-w-0",
+                                                span { class: "w-4 flex items-center justify-center text-muted-foreground shrink-0",
+                                                    NetworkIcon { size: 13 }
+                                                }
+                                                span { class: "truncate", "Embed {cf}" }
+                                            }
+                                            span { class: "text-[10px] text-muted-foreground font-mono shrink-0", "Canvas" }
+                                        }
+                                    }
+                                }
                             }
                         }
                         if show_mode {

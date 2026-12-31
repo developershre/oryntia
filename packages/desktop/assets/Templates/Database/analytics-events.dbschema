@@ -1,0 +1,136 @@
+{
+  "name": "analytics_events",
+  "engine": "sql",
+  "tables": [
+    {
+      "id": "tbl_sessions_0",
+      "name": "sessions",
+      "columns": [
+        {
+          "name": "id",
+          "field_type": "integer",
+          "raw_type": "integer",
+          "primary_key": true,
+          "nullable": false,
+          "unique": false,
+          "indexed": false,
+          "auto_increment": false,
+          "default_value": "",
+          "check_expr": "",
+          "ref_table": null,
+          "ref_column": null,
+          "on_delete": "Cascade",
+          "on_update": "NoAction"
+        },
+        {
+          "name": "user_agent",
+          "field_type": "text",
+          "raw_type": "text",
+          "primary_key": false,
+          "nullable": true,
+          "unique": false,
+          "indexed": false,
+          "auto_increment": false,
+          "default_value": "",
+          "check_expr": "",
+          "ref_table": null,
+          "ref_column": null,
+          "on_delete": "Cascade",
+          "on_update": "NoAction"
+        },
+        {
+          "name": "started_at",
+          "field_type": "timestamp",
+          "raw_type": "timestamp",
+          "primary_key": false,
+          "nullable": false,
+          "unique": false,
+          "indexed": false,
+          "auto_increment": false,
+          "default_value": "",
+          "check_expr": "",
+          "ref_table": null,
+          "ref_column": null,
+          "on_delete": "Cascade",
+          "on_update": "NoAction"
+        }
+      ],
+      "x": 70.0,
+      "y": 70.0,
+      "color": "#3b82f6"
+    },
+    {
+      "id": "tbl_events_1",
+      "name": "events",
+      "columns": [
+        {
+          "name": "id",
+          "field_type": "integer",
+          "raw_type": "integer",
+          "primary_key": true,
+          "nullable": false,
+          "unique": false,
+          "indexed": false,
+          "auto_increment": false,
+          "default_value": "",
+          "check_expr": "",
+          "ref_table": null,
+          "ref_column": null,
+          "on_delete": "Cascade",
+          "on_update": "NoAction"
+        },
+        {
+          "name": "session_id",
+          "field_type": "integer",
+          "raw_type": "integer",
+          "primary_key": false,
+          "nullable": true,
+          "unique": false,
+          "indexed": false,
+          "auto_increment": false,
+          "default_value": "",
+          "check_expr": "",
+          "ref_table": "sessions",
+          "ref_column": "id",
+          "on_delete": "Cascade",
+          "on_update": "NoAction"
+        },
+        {
+          "name": "event_name",
+          "field_type": "text",
+          "raw_type": "text",
+          "primary_key": false,
+          "nullable": false,
+          "unique": false,
+          "indexed": false,
+          "auto_increment": false,
+          "default_value": "",
+          "check_expr": "",
+          "ref_table": null,
+          "ref_column": null,
+          "on_delete": "Cascade",
+          "on_update": "NoAction"
+        },
+        {
+          "name": "payload",
+          "field_type": "text",
+          "raw_type": "text",
+          "primary_key": false,
+          "nullable": true,
+          "unique": false,
+          "indexed": false,
+          "auto_increment": false,
+          "default_value": "",
+          "check_expr": "",
+          "ref_table": null,
+          "ref_column": null,
+          "on_delete": "Cascade",
+          "on_update": "NoAction"
+        }
+      ],
+      "x": 410.0,
+      "y": 70.0,
+      "color": "#10b981"
+    }
+  ]
+}

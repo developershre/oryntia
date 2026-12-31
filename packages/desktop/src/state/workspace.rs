@@ -111,6 +111,7 @@ pub struct WorkspaceState {
     pub nav_index: Signal<Option<usize>>,
     pub pending_folder_rename: Signal<Option<PathBuf>>,
     pub pending_canvas_focus: Signal<Option<(PathBuf, String)>>,
+    pub loading_message: Signal<Option<String>>,
 
     // Files & links + Core plugins settings
     pub new_note_folder: Signal<String>,
@@ -181,7 +182,7 @@ impl WorkspaceState {
             .as_ref()
             .and_then(|d| d.get_setting("editor_line_width").ok().flatten())
             .and_then(|v| v.parse::<u32>().ok())
-            .unwrap_or(672);
+            .unwrap_or(0);
         let initial_search_limit = app_db
             .as_ref()
             .and_then(|d| d.get_setting("search_limit").ok().flatten())
@@ -371,6 +372,7 @@ impl WorkspaceState {
             nav_index: use_signal(|| None),
             pending_folder_rename: use_signal(|| None),
             pending_canvas_focus: use_signal(|| None),
+            loading_message: use_signal(|| None),
             new_note_folder: use_signal(|| init_new_note_folder),
             attachment_folder: use_signal(|| init_attachment_folder),
             confirm_delete: use_signal(|| init_confirm_delete),

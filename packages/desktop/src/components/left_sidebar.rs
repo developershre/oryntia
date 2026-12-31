@@ -79,7 +79,7 @@ pub fn LeftSidebar() -> Element {
                     rsx! {
                         // Compact explorer action bar
                         div { class: "h-10 px-3 flex items-center justify-center text-sm text-muted-foreground",
-                            div { class: "flex items-center gap-0.5",
+                            div { class: "flex items-center gap-0.5 shrink-0",
                                 button {
                                     r#type: "button",
                                     title: "New Note ({kb.get(ShortcutAction::NewNote)})",
@@ -350,14 +350,14 @@ pub fn LeftSidebar() -> Element {
                     }
                 }
             // Bottom Obsidian-style Added Folders Dropdown Footer
-            div { class: "relative  h-10 shrink-0 border-t border-sidebar-border px-2.5 flex items-center justify-between",
+            div { class: "relative h-10 shrink-0 border-t border-sidebar-border px-2.5 flex items-center justify-between gap-1",
                 button {
                     r#type: "button",
-                    title: "Manage added folders",
-                    class: "w-full flex items-center gap-1.5 px-2 py-1.5 rounded-md text-sm font-medium text-foreground/90 hover:bg-sidebar-accent max-w-48",
+                    title: "{vault_label} — Manage added folders",
+                    class: "flex-1 min-w-0 flex items-center gap-1.5 px-2 py-1.5 rounded-md text-sm font-medium text-foreground/90 hover:bg-sidebar-accent",
                     onclick: move |_| vault_menu_open.set(!vault_menu_open()),
-                    ChevronsUpDownIcon { size: 14, class: "text-muted-foreground" }
-                    span { class: "truncate", "{vault_label}" }
+                    ChevronsUpDownIcon { size: 14, class: "text-muted-foreground shrink-0" }
+                    span { class: "truncate min-w-0", "{vault_label}" }
                 }
 
                 if vault_menu_open() {
@@ -419,7 +419,7 @@ pub fn LeftSidebar() -> Element {
                         }
                     }
                 }
-                div { class: "flex items-center gap-0.5",
+                div { class: "flex items-center gap-0.5 shrink-0",
                     button {
                         r#type: "button",
                         title: "About Orynthia",

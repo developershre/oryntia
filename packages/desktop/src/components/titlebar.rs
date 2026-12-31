@@ -6,7 +6,8 @@ use ui::components::ui::menubar::{
 };
 use ui::icons::{
     CloseIcon, CodeIcon, FolderIcon, LinkIcon, LinkOutIcon, MaximizeIcon, MinimizeIcon,
-    PanelLeftIcon, PanelRightIcon, PlusIcon, RestoreIcon, SearchIcon, SparklesIcon, TagIcon,
+    NetworkIcon, PanelLeftIcon, PanelRightIcon, PlusIcon, RestoreIcon, SearchIcon, SparklesIcon,
+    TagIcon,
 };
 
 use crate::keybindings::ShortcutAction;
@@ -374,7 +375,23 @@ pub fn DesktopTitlebar() -> Element {
             // Right: Graph, Theme, Right Sidebar Toggle, and Windows Caption Buttons
             div { class: "flex items-center h-full shrink-0",
                 div { class: "flex items-center gap-0.5 px-1.5",
-                    
+                    button {
+                        r#type: "button",
+                        title: "Knowledge Graph ({kb.get(ShortcutAction::ToggleGraph)})",
+                        class: if page == ActivePage::Graph {
+                            "h-8 w-8 rounded inline-flex items-center justify-center bg-accent text-primary"
+                        } else {
+                            "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground"
+                        },
+                        onclick: move |_| {
+                            if page == ActivePage::Graph {
+                                state.active_page.set(ActivePage::Workspace);
+                            } else {
+                                state.active_page.set(ActivePage::Graph);
+                            }
+                        },
+                        NetworkIcon { size: 16 }
+                    }
 
                     button {
                         r#type: "button",

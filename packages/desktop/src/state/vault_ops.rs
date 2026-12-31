@@ -63,16 +63,11 @@ impl WorkspaceState {
                         let cached = database.cached_tree();
                         if !cached.is_empty() {
                             self.vault_tree.set(cached);
-                        }
-                        let indexed = database.rebuild_index(&root).unwrap_or(0);
-                        let fresh_tree = database.cached_tree();
-                        if !fresh_tree.is_empty() {
-                            self.vault_tree.set(fresh_tree);
                         } else {
                             self.refresh_tree();
                         }
                         self.collapse_all_folders();
-                        crate::trim_process_memory();
+
                         let tags = database.all_tags().unwrap_or_default();
                         let recent = database.recent_notes(5).unwrap_or_default();
                         let stats = database.stats().unwrap_or_default();
@@ -108,7 +103,7 @@ impl WorkspaceState {
                         self.all_tags.set(tags);
                         self.recent_notes.set(recent);
                         self.vault_stats.set(stats);
-                        self.db.set(Some(database));
+                        self.db.set(Some(database.clone()));
                         self.start_vault_watcher(root.clone());
 
                         // Restore vault tabs & active note from .oryntia/workspace.json
@@ -140,9 +135,11 @@ impl WorkspaceState {
                                 self.open_note(active_p);
                             }
                         }
-                        self.notify(format!("Opened vault: {name} ({indexed} indexed)"));
+                        self.notify(format!("Opened vault: {name}"));
+                        crate::run_gc_and_trim();
                     }
                     Err(err) => {
+                        self.loading_message.set(None);
                         self.refresh_tree();
                         self.db.set(None);
                         self.vault_stats.set(VaultStats::default());

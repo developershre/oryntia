@@ -44,10 +44,11 @@ pub fn MarkdownEditor(
     let mut ctx_menu_pos = use_signal(|| Option::<(f64, f64)>::None);
 
     if last_doc_id() != doc_id || last_prop_content() != content {
+        let doc_changed = last_doc_id() != doc_id;
         last_doc_id.set(doc_id.clone());
         last_prop_content.set(content.clone());
         local_text.set(content.clone());
-        if last_doc_id() != doc_id {
+        if doc_changed {
             scroll_top.set(0.0);
             scroll_left.set(0.0);
         }
@@ -64,7 +65,7 @@ pub fn MarkdownEditor(
     let (vis_start, vis_end) = if wrap_lines {
         (0, total_lines)
     } else {
-        index.visible_window(scroll_top(), 900.0, line_h, 16)
+        index.visible_window(scroll_top(), 2400.0, line_h, 16)
     };
     let visible_lines = tokenize_visible_lines(&cur_text, &index, vis_start, vis_end);
 
@@ -98,14 +99,14 @@ pub fn MarkdownEditor(
         "whitespace-pre"
     };
     let textarea_wrap_cls = if wrap_lines {
-        "relative z-10 w-full h-full resize-none focus:outline-none overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words selection:bg-primary/25"
+        "absolute inset-0 z-10 w-full h-full resize-none focus:outline-none overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words selection:bg-primary/25"
     } else {
-        "relative z-10 w-full h-full resize-none focus:outline-none overflow-auto whitespace-pre selection:bg-primary/25"
+        "absolute inset-0 z-10 w-full h-full resize-none focus:outline-none overflow-auto whitespace-pre selection:bg-primary/25"
     };
 
     rsx! {
         div {
-            class: "relative flex-1 flex min-h-0 w-full overflow-hidden rounded-xl bg-background/60",
+            class: "relative flex-1 flex h-full min-h-0 w-full overflow-hidden bg-transparent",
             style: "font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;",
 
             if show_gutter {
@@ -135,7 +136,7 @@ pub fn MarkdownEditor(
                 }
             }
 
-            div { class: "relative flex-1 min-w-0 min-h-0 overflow-hidden",
+            div { class: "relative flex-1 min-w-0 min-h-0 h-full overflow-hidden",
                 // 1. Rust Syntax-Highlighted Layer
                 div {
                     class: "pointer-events-none absolute inset-0 overflow-hidden",

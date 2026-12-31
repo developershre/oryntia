@@ -1,0 +1,193 @@
+{
+  "name": "project_tracker",
+  "engine": "sql",
+  "tables": [
+    {
+      "id": "tbl_projects_0",
+      "name": "projects",
+      "columns": [
+        {
+          "name": "id",
+          "field_type": "integer",
+          "raw_type": "integer",
+          "primary_key": true,
+          "nullable": false,
+          "unique": false,
+          "indexed": false,
+          "auto_increment": false,
+          "default_value": "",
+          "check_expr": "",
+          "ref_table": null,
+          "ref_column": null,
+          "on_delete": "Cascade",
+          "on_update": "NoAction"
+        },
+        {
+          "name": "name",
+          "field_type": "text",
+          "raw_type": "text",
+          "primary_key": false,
+          "nullable": false,
+          "unique": false,
+          "indexed": false,
+          "auto_increment": false,
+          "default_value": "",
+          "check_expr": "",
+          "ref_table": null,
+          "ref_column": null,
+          "on_delete": "Cascade",
+          "on_update": "NoAction"
+        },
+        {
+          "name": "status",
+          "field_type": "text",
+          "raw_type": "text",
+          "primary_key": false,
+          "nullable": false,
+          "unique": false,
+          "indexed": false,
+          "auto_increment": false,
+          "default_value": "",
+          "check_expr": "",
+          "ref_table": null,
+          "ref_column": null,
+          "on_delete": "Cascade",
+          "on_update": "NoAction"
+        }
+      ],
+      "x": 70.0,
+      "y": 70.0,
+      "color": "#3b82f6"
+    },
+    {
+      "id": "tbl_tasks_1",
+      "name": "tasks",
+      "columns": [
+        {
+          "name": "id",
+          "field_type": "integer",
+          "raw_type": "integer",
+          "primary_key": true,
+          "nullable": false,
+          "unique": false,
+          "indexed": false,
+          "auto_increment": false,
+          "default_value": "",
+          "check_expr": "",
+          "ref_table": null,
+          "ref_column": null,
+          "on_delete": "Cascade",
+          "on_update": "NoAction"
+        },
+        {
+          "name": "project_id",
+          "field_type": "integer",
+          "raw_type": "integer",
+          "primary_key": false,
+          "nullable": true,
+          "unique": false,
+          "indexed": false,
+          "auto_increment": false,
+          "default_value": "",
+          "check_expr": "",
+          "ref_table": "projects",
+          "ref_column": "id",
+          "on_delete": "Cascade",
+          "on_update": "NoAction"
+        },
+        {
+          "name": "title",
+          "field_type": "text",
+          "raw_type": "text",
+          "primary_key": false,
+          "nullable": false,
+          "unique": false,
+          "indexed": false,
+          "auto_increment": false,
+          "default_value": "",
+          "check_expr": "",
+          "ref_table": null,
+          "ref_column": null,
+          "on_delete": "Cascade",
+          "on_update": "NoAction"
+        },
+        {
+          "name": "done",
+          "field_type": "boolean",
+          "raw_type": "boolean",
+          "primary_key": false,
+          "nullable": false,
+          "unique": false,
+          "indexed": false,
+          "auto_increment": false,
+          "default_value": "",
+          "check_expr": "",
+          "ref_table": null,
+          "ref_column": null,
+          "on_delete": "Cascade",
+          "on_update": "NoAction"
+        }
+      ],
+      "x": 410.0,
+      "y": 70.0,
+      "color": "#10b981"
+    },
+    {
+      "id": "tbl_task_comments_2",
+      "name": "task_comments",
+      "columns": [
+        {
+          "name": "id",
+          "field_type": "integer",
+          "raw_type": "integer",
+          "primary_key": true,
+          "nullable": false,
+          "unique": false,
+          "indexed": false,
+          "auto_increment": false,
+          "default_value": "",
+          "check_expr": "",
+          "ref_table": null,
+          "ref_column": null,
+          "on_delete": "Cascade",
+          "on_update": "NoAction"
+        },
+        {
+          "name": "task_id",
+          "field_type": "integer",
+          "raw_type": "integer",
+          "primary_key": false,
+          "nullable": true,
+          "unique": false,
+          "indexed": false,
+          "auto_increment": false,
+          "default_value": "",
+          "check_expr": "",
+          "ref_table": "tasks",
+          "ref_column": "id",
+          "on_delete": "Cascade",
+          "on_update": "NoAction"
+        },
+        {
+          "name": "body",
+          "field_type": "text",
+          "raw_type": "text",
+          "primary_key": false,
+          "nullable": false,
+          "unique": false,
+          "indexed": false,
+          "auto_increment": false,
+          "default_value": "",
+          "check_expr": "",
+          "ref_table": null,
+          "ref_column": null,
+          "on_delete": "Cascade",
+          "on_update": "NoAction"
+        }
+      ],
+      "x": 750.0,
+      "y": 70.0,
+      "color": "#8b5cf6"
+    }
+  ]
+}

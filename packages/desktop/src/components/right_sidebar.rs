@@ -206,7 +206,7 @@ pub fn RightSidebar() -> Element {
                                                                                 state.open_note(p);
                                                                             } else {
                                                                                 let base = target_text.split('|').next().unwrap_or(&target_text).split('#').next().unwrap_or(&target_text).trim().to_string();
-                                                                                state.create_new_note(base);
+                                                                                state.notify(&format!("\"{base}\" not found in vault"));
                                                                             }
                                                                         },
                                                                         span { class: if resolved { "text-primary truncate" } else { "text-muted-foreground truncate" },
@@ -215,7 +215,7 @@ pub fn RightSidebar() -> Element {
                                                                         Badge {
                                                                             variant: if resolved { BadgeVariant::Secondary } else { BadgeVariant::Outline },
                                                                             class: "text-[10px] px-1.5 py-0 shrink-0",
-                                                                            if resolved { "Linked" } else { "Create" }
+                                                                            if resolved { "Linked" } else { "Missing" }
                                                                         }
                                                                     }
                                                                 }

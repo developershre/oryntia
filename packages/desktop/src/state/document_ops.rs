@@ -228,7 +228,9 @@ impl WorkspaceState {
                 let label = rel_path.display().to_string();
                 if let Some(database) = (self.db)() {
                     let _ = database.record_recent_note(&rel_path);
+                    let _ = database.index_document(&rel_path, doc.kind, &doc.text);
                 }
+                let prev_heavy = self.active_note_content.read().len() > 64 * 1024;
                 self.active_note_path.set(Some(rel_path));
                 self.active_note_content.set(doc.text);
                 self.active_doc_kind.set(doc.kind);
@@ -251,6 +253,9 @@ impl WorkspaceState {
                     self.active_page.set(ActivePage::Workspace);
                 }
                 self.refresh_active_metadata();
+                if prev_heavy {
+                    crate::run_gc_and_trim();
+                }
                 self.notify(format!("Opened {label}"));
             }
             Err(err) => {
@@ -930,18 +935,8 @@ impl WorkspaceState {
                 }
             }
             self.open_note(path);
-        } else if note_name.to_ascii_lowercase().ends_with(".canvas") {
-            self.create_new_canvas(note_name);
-        } else if note_name.to_ascii_lowercase().ends_with(".dbschema")
-            || note_name.to_ascii_lowercase().ends_with(".erd")
-        {
-            let stem = std::path::Path::new(&note_name)
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("Schema");
-            self.create_named_db_schema(stem.to_string(), None);
         } else {
-            self.create_new_note(note_name);
+            self.notify(&format!("\"{note_name}\" not found in vault"));
         }
     }
 

@@ -26,7 +26,10 @@ pub use canvas::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use pdf_editor::{
-    apply_pdf_annotations, get_pdf_page_sizes, PdfAnnotation, PdfAnnotationKind,
+    apply_pdf_annotations, delete_pdf_page, get_pdf_page_sizes, get_pdf_summary_from_path,
+    read_pdf_page_from_path, read_pdf_pages_window_from_path, rotate_pdf_page, search_pdf_in_path,
+    PdfAnnotation, PdfAnnotationKind, PdfDocumentSummary, PdfImageItem, PdfPageContent, PdfTextRun,
+    PdfVectorPath,
 };
 pub use document::{
     BlockKind, DocumentBlock, DocumentKind, InlineSpan, ListItem, YamlEntry, display_rel_path,

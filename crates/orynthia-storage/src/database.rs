@@ -142,6 +142,10 @@ struct IndexedNote {
     outgoing_links: Vec<(String, Option<String>)>,
     #[serde(default)]
     updated_date: String,
+    #[serde(default)]
+    file_len: u64,
+    #[serde(default)]
+    mtime_secs: u64,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -377,6 +381,41 @@ impl VaultDatabase {
         for (name, rel_path, kind) in &docs {
             let rel_str = normalize_rel_path(rel_path);
             seen.insert(rel_str.clone());
+            let title = display_title(rel_path, *kind);
+
+            let (file_len, mtime_secs) = if kind.is_binary() {
+                (0, 0)
+            } else {
+                let full_path = vault_root.join(rel_path);
+                match fs::metadata(&full_path) {
+                    Ok(meta) => {
+                        let len = meta.len();
+                        if len > 2 * 1024 * 1024 {
+                            continue;
+                        }
+                        let mt = meta
+                            .modified()
+                            .ok()
+                            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                            .map(|d| d.as_secs())
+                            .unwrap_or(0);
+                        (len, mt)
+                    }
+                    Err(_) => continue,
+                }
+            };
+
+            if !kind.is_binary()
+                && guard.index.notes.get(&rel_str).is_some_and(|n| {
+                    n.file_len == file_len
+                        && n.mtime_secs == mtime_secs
+                        && file_len > 0
+                        && n.title == title
+                })
+            {
+                indexed_count += 1;
+                continue;
+            }
 
             let content = if kind.is_binary() {
                 name.clone()
@@ -385,13 +424,9 @@ impl VaultDatabase {
                 let Ok(bytes) = fs::read(&full_path) else {
                     continue;
                 };
-                if bytes.len() > 2 * 1024 * 1024 {
-                    continue;
-                }
                 String::from_utf8_lossy(&bytes).into_owned()
             };
 
-            let title = display_title(rel_path, *kind);
             let hash = compute_content_hash(&content);
             let unchanged = guard
                 .index
@@ -400,7 +435,7 @@ impl VaultDatabase {
                 .is_some_and(|n| n.content_hash == hash && n.title == title);
 
             if !unchanged {
-                let note = build_indexed_note(
+                let mut note = build_indexed_note(
                     guard.index.notes.get(&rel_str).map(|n| n.id.clone()),
                     title,
                     rel_str.clone(),
@@ -408,8 +443,13 @@ impl VaultDatabase {
                     hash,
                     &content,
                 );
+                note.file_len = file_len;
+                note.mtime_secs = mtime_secs;
                 guard.index.notes.insert(rel_str, note);
                 any_changed = true;
+            } else if let Some(existing) = guard.index.notes.get_mut(&rel_str) {
+                existing.file_len = file_len;
+                existing.mtime_secs = mtime_secs;
             }
             indexed_count += 1;
         }
@@ -423,6 +463,7 @@ impl VaultDatabase {
         if any_changed {
             persist_index(&guard)?;
         }
+        guard.index.tree.shrink_to_fit();
         Ok(indexed_count)
     }
 
@@ -1073,6 +1114,8 @@ fn build_indexed_note(
         aliases: extracted_aliases,
         outgoing_links: extracted_links,
         updated_date: today_ymd(),
+        file_len: 0,
+        mtime_secs: 0,
     }
 }
 
