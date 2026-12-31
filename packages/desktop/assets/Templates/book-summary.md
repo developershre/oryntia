@@ -1,17 +1,3 @@
----
-title: {{title}}
-created: {{date}}
-status: draft
-aliases: []
-author: ""
-source: ""
-rating: ""
-tags:
-  - reading
-  - learning
-  - summary
----
-
 # {{title}}
 
 > [!NOTE]

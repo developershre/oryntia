@@ -1,15 +1,3 @@
----
-title: {{title}}
-created: {{date}}
-status: active
-aliases: []
-week: ""
-tags:
-  - review
-  - weekly
-  - planning
----
-
 # {{title}}
 
 > [!NOTE]

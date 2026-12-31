@@ -1,17 +1,3 @@
----
-title: {{title}}
-date: {{date}}
-created: {{date}}
-status: draft
-aliases: []
-destination: ""
-duration: ""
-tags:
-  - travel
-  - personal
-  - planning
----
-
 # {{title}}
 
 > [!NOTE]

@@ -1,17 +1,3 @@
----
-title: {{title}}
-date: {{date}}
-created: {{date}}
-status: active
-aliases: []
-sprint: ""
-team: ""
-tags:
-  - retro
-  - agile
-  - projects
----
-
 # {{title}}
 
 > [!TIP]

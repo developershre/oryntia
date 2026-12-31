@@ -1,14 +1,3 @@
----
-title: {{title}}
-created: {{date}}
-status: reference
-aliases: []
-tags:
-  - tables
-  - reference
-  - markdown
----
-
 # {{title}}
 
 > [!TIP]

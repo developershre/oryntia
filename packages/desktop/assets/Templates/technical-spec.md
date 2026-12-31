@@ -1,16 +1,3 @@
----
-title: {{title}}
-created: {{date}}
-author: ""
-status: draft
-aliases: []
-reviewers: []
-tags:
-  - rfc
-  - architecture
-  - engineering
----
-
 # {{title}}
 
 > [!IMPORTANT]

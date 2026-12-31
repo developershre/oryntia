@@ -1,15 +1,3 @@
----
-title: {{title}}
-created: {{date}}
-status: active
-aliases: []
-month: ""
-tags:
-  - personal
-  - goals
-  - habits
----
-
 # {{title}}
 
 > [!TIP]

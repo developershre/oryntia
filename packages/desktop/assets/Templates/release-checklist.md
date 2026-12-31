@@ -1,16 +1,3 @@
----
-title: {{title}}
-created: {{date}}
-version: v1.0.0
-release_manager: ""
-status: preparing
-aliases: []
-tags:
-  - release
-  - engineering
-  - runbook
----
-
 # {{title}}
 
 > [!IMPORTANT]

@@ -1,17 +1,3 @@
----
-title: {{title}}
-date: {{date}}
-created: {{date}}
-severity: sev2
-status: review
-aliases: []
-incident_commander: ""
-tags:
-  - postmortem
-  - incident
-  - engineering
----
-
 # {{title}}
 
 > [!WARNING]

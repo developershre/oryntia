@@ -1,18 +1,3 @@
----
-title: {{title}}
-created: {{date}}
-status: draft
-document_type: research-paper
-authors: []
-institution: ""
-keywords: []
-aliases: []
-tags:
-  - research
-  - paper
-  - learning
----
-
 # {{title}}
 
 **Authors:** {{authors}}  

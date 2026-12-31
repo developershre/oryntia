@@ -1,14 +1,3 @@
----
-title: {{title}}
-date: {{date}}
-created: {{date}}
-status: active
-aliases: []
-tags:
-  - standup
-  - meeting
----
-
 # {{title}} ({{date}})
 
 > [!NOTE]

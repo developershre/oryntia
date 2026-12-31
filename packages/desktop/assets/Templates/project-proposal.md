@@ -1,19 +1,3 @@
----
-title: {{title}}
-created: {{date}}
-status: proposed
-document_type: project-proposal
-sponsor: ""
-project_manager: ""
-budget: ""
-target_date: ""
-aliases: []
-tags:
-  - proposal
-  - project
-  - planning
----
-
 # {{title}}
 
 | Proposal Field | Details |

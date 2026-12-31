@@ -1,15 +1,3 @@
----
-title: {{title}}
-created: {{date}}
-updated: {{date}}
-status: draft
-aliases: []
-owner: ""
-tags:
-  - note
-  - knowledge
----
-
 # {{title}}
 
 > [!NOTE]

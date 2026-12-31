@@ -1,14 +1,3 @@
----
-title: {{title}}
-created: {{date}}
-status: proposed
-aliases: []
-deciders: ""
-tags:
-  - adr
-  - architecture
----
-
 # {{title}}
 
 > [!IMPORTANT]

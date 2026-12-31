@@ -1,15 +1,3 @@
----
-title: {{title}}
-created: {{date}}
-status: draft
-aliases: []
-owner: ""
-tags:
-  - prd
-  - product
-  - projects
----
-
 # {{title}}
 
 > [!IMPORTANT]

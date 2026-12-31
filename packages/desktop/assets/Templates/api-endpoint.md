@@ -1,15 +1,3 @@
----
-title: {{title}}
-created: {{date}}
-version: v1
-status: stable
-aliases: []
-tags:
-  - api
-  - engineering
-  - reference
----
-
 # {{title}}
 
 > [!NOTE]

@@ -1,18 +1,3 @@
----
-title: {{title}}
-date: {{date}}
-created: {{date}}
-status: draft
-aliases: []
-course: ""
-instructor: ""
-module: ""
-tags:
-  - course
-  - learning
-  - study
----
-
 # {{title}}
 
 > [!TIP]

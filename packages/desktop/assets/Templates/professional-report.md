@@ -1,19 +1,3 @@
----
-title: {{title}}
-created: {{date}}
-status: draft
-document_type: professional-report
-author: ""
-department: ""
-report_period: ""
-reviewers: []
-aliases: []
-tags:
-  - report
-  - business
-  - documentation
----
-
 # {{title}}
 
 **Prepared by:** {{author}}  

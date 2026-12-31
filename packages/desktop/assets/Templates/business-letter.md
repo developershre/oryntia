@@ -1,18 +1,3 @@
----
-title: {{title}}
-created: {{date}}
-status: draft
-document_type: business-letter
-recipient: ""
-organization: ""
-subject: ""
-aliases: []
-tags:
-  - correspondence
-  - business
-  - letter
----
-
 # {{title}}
 
 **Date:** {{date}}  

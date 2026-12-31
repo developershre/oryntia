@@ -1,15 +1,3 @@
----
-title: {{title}}
-created: {{date}}
-severity: medium
-status: open
-aliases: []
-component: ""
-tags:
-  - bug
-  - engineering
----
-
 # {{title}}
 
 > [!WARNING]

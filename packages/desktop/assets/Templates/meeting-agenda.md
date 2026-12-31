@@ -1,19 +1,3 @@
----
-title: {{title}}
-created: {{date}}
-status: planned
-document_type: meeting-agenda
-date: {{date}}
-time: {{time}}
-facilitator: ""
-location: ""
-aliases: []
-tags:
-  - meeting
-  - agenda
-  - planning
----
-
 # {{title}}
 
 | Meeting Detail | Value |

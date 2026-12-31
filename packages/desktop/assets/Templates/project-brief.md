@@ -1,15 +1,3 @@
----
-title: {{title}}
-created: {{date}}
-status: active
-aliases: []
-owner: ""
-priority: high
-tags:
-  - project
-  - planning
----
-
 # {{title}}
 
 > [!NOTE]

@@ -1,14 +1,3 @@
----
-title: {{title}}
-created: {{date}}
-status: active
-aliases: []
-tags:
-  - checklists
-  - tasks
-  - workflow
----
-
 # {{title}}
 
 > [!NOTE]

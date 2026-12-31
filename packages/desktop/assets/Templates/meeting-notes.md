@@ -1,17 +1,3 @@
----
-title: {{title}}
-date: {{date}}
-time: {{time}}
-created: {{date}}
-status: active
-aliases: []
-organizer: ""
-meeting_type: sync
-tags:
-  - meeting
-  - notes
----
-
 # {{title}}
 
 > [!NOTE]

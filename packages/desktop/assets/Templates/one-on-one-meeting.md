@@ -1,17 +1,3 @@
----
-title: {{title}}
-date: {{date}}
-created: {{date}}
-time: {{time}}
-status: active
-aliases: []
-with: ""
-tags:
-  - 1on1
-  - meeting
-  - people
----
-
 # {{title}}
 
 > [!NOTE]

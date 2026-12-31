@@ -1,15 +1,3 @@
----
-title: Daily Note - {{date}}
-created: {{date}}
-date: {{date}}
-status: active
-aliases: []
-energy: ""
-tags:
-  - daily
-  - journal
----
-
 # {{date}}
 
 > [!TIP]

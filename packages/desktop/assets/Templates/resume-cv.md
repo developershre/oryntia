@@ -1,19 +1,3 @@
----
-title: {{title}}
-created: {{date}}
-status: draft
-document_type: resume
-candidate: ""
-location: ""
-email: ""
-phone: ""
-aliases: []
-tags:
-  - resume
-  - career
-  - professional
----
-
 # {{candidate}}
 
 **{{location}}**  · **{{email}}** · **{{phone}}**

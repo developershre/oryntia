@@ -1,20 +1,3 @@
----
-title: Invoice {{invoice_number}}
-created: {{date}}
-status: draft
-document_type: invoice
-invoice_number: "INV-0001"
-due_date: ""
-currency: USD
-bill_to: ""
-from: ""
-aliases: []
-tags:
-  - finance
-  - invoice
-  - business
----
-
 # INVOICE
 
 | Invoice Details | Value |

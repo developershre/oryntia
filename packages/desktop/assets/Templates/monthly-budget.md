@@ -1,17 +1,3 @@
----
-title: {{title}}
-date: {{date}}
-created: {{date}}
-status: active
-aliases: []
-month: ""
-currency: USD
-tags:
-  - finance
-  - personal
-  - budget
----
-
 # {{title}}
 
 > [!TIP]
