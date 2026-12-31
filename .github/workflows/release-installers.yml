@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       publish_release:
-        description: "Publish a GitHub Release with Windows & Linux executables"
+        description: "Publish a GitHub Release with Windows & Linux installers"
         type: boolean
         default: true
       tag_name:
@@ -113,7 +113,7 @@ jobs:
         run: cargo check --workspace --all-targets
 
   windows:
-    name: Windows Executable (.exe)
+    name: Windows Installers (.exe, .msi)
     needs: verify
     if: needs.verify.outputs.should_release == 'true'
     runs-on: windows-latest
@@ -127,18 +127,30 @@ jobs:
         with:
           key: windows-release
 
-      - name: Build Windows release executable
-        shell: pwsh
-        run: |
-          cargo build --release -p desktop
-          New-Item -ItemType Directory -Force -Path dist/windows | Out-Null
-          Copy-Item target/release/orynthia.exe dist/windows/orynthia-windows-x86_64.exe
+      - name: Cache Dioxus CLI & bundler tools
+        id: dx-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~\.cargo\bin\dx.exe
+            ~\.dx\tools
+          key: windows-dx-0.7.1
 
-      - name: Upload Windows executable
+      - name: Install Dioxus CLI
+        if: steps.dx-cache.outputs.cache-hit != 'true'
+        run: cargo install dioxus-cli --version 0.7.1 --locked
+
+      - name: Build Windows installers
+        shell: pwsh
+        run: ./scripts/build-windows-installers.ps1
+
+      - name: Upload Windows installers
         uses: actions/upload-artifact@v4
         with:
-          name: orynthia-windows-executable
-          path: dist/windows/orynthia-windows-x86_64.exe
+          name: orynthia-windows-installers
+          path: |
+            dist/windows/*.exe
+            dist/windows/*.msi
           if-no-files-found: error
 
   linux:
@@ -196,7 +208,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: orynthia-linux-packages
-          path: dist/linux/*
+          path: |
+            dist/linux/*.deb
+            dist/linux/*.rpm
+            dist/linux/*.AppImage
           if-no-files-found: error
 
   release:
@@ -226,11 +241,12 @@ jobs:
             echo ""
             echo "| Platform | Format | File |"
             echo "|---|---|---|"
-            for f in dist/*.exe dist/*.deb dist/*.rpm dist/*.AppImage; do
+            for f in dist/*.exe dist/*.msi dist/*.deb dist/*.rpm dist/*.AppImage; do
               [[ -e "$f" ]] || continue
               base="$(basename "$f")"
               case "$base" in
-                *.exe) echo "| Windows (x64) | Standalone Executable (.exe) | \`$base\` |" ;;
+                *.exe) echo "| Windows (x64) | Installer (.exe) | \`$base\` |" ;;
+                *.msi) echo "| Windows (x64) | Installer (.msi) | \`$base\` |" ;;
                 *.deb) echo "| Linux (Debian / Ubuntu) | .deb Package | \`$base\` |" ;;
                 *.rpm) echo "| Linux (Fedora / RHEL) | .rpm Package | \`$base\` |" ;;
                 *.AppImage) echo "| Linux (Universal) | AppImage | \`$base\` |" ;;
@@ -250,6 +266,7 @@ jobs:
           fail_on_unmatched_files: true
           files: |
             dist/*.exe
+            dist/*.msi
             dist/*.deb
             dist/*.rpm
             dist/*.AppImage
