@@ -55,15 +55,14 @@ impl WorkspaceState {
         installed_app_data_dir().join("vault")
     }
 
-    /// Ensure a workspace directory is active, creating and opening the default workspace if needed.
+    /// Ensure a vault is currently open; if not, prompt the user to open or create one instead of creating a temporary vault.
     pub fn ensure_workspace(&mut self) -> bool {
         if (self.vault)().is_some() {
             return true;
         }
-        let dir = Self::default_workspace_dir();
-        let _ = std::fs::create_dir_all(&dir);
-        self.open_vault_path(dir);
-        (self.vault)().is_some()
+        self.notify("Please open or create a vault first");
+        self.show_welcome_page.set(true);
+        false
     }
 
     /// Persist a global app setting in `app.sqlite`.
@@ -177,18 +176,28 @@ pub fn webview_data_dir() -> PathBuf {
 
 pub fn open_app_settings_db() -> Option<VaultDatabase> {
     if cfg!(debug_assertions) {
-        let manifest_db = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("..")
-            .join("..")
-            .join("data")
-            .join("orynthia_app.json");
-        return VaultDatabase::open_at(&manifest_db).ok();
+            .join("..");
+        let orynthia_dir = repo_root.join(".oryntia");
+        let _ = std::fs::create_dir_all(&orynthia_dir);
+        let target_db = orynthia_dir.join("orynthia_app.json");
+        if !target_db.exists() {
+            let legacy_db = repo_root.join("data").join("orynthia_app.json");
+            if legacy_db.is_file() {
+                let _ = std::fs::copy(&legacy_db, &target_db);
+            }
+        }
+        return VaultDatabase::open_at(&target_db).ok();
     }
-    let dir = installed_app_data_dir();
+    let dir = installed_app_data_dir().join(".oryntia");
     let _ = std::fs::create_dir_all(&dir);
     let target_db = dir.join("orynthia_app.json");
     if !target_db.exists() {
-        if let Ok(exe) = std::env::current_exe() {
+        let legacy_db = installed_app_data_dir().join("orynthia_app.json");
+        if legacy_db.is_file() {
+            let _ = std::fs::copy(&legacy_db, &target_db);
+        } else if let Ok(exe) = std::env::current_exe() {
             if let Some(exe_dir) = exe.parent() {
                 let bundled_db = exe_dir.join("data").join("orynthia_app.json");
                 if bundled_db.is_file() {

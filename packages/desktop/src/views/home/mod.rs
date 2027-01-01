@@ -78,7 +78,8 @@ pub fn Home() -> Element {
                     ActivePage::Workspace => rsx! {
                         div { class: "flex-1 flex min-w-0 min-h-0 overflow-hidden",
                             div { class: "flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden",
-                                // Obsidian-style slim view header
+                                // Obsidian-style slim view header (hidden for PDFs, which merge nav + PDF controls into one bar)
+                                if !(doc_kind == DocumentKind::Pdf && active_note.is_some()) {
                         div {
                             "data-print-hide": "true",
                             class: "h-12 shrink-0 px-5 bg-background flex items-center justify-between text-xs select-none",
@@ -479,6 +480,7 @@ pub fn Home() -> Element {
                                 }
                             }
                         }
+                                }
 
                         if active_note.is_some() {
                             if (state.find_in_note_open)() {

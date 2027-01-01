@@ -290,9 +290,16 @@ function tick() {
             ctx.arc(n.x, n.y, r * 1.75, 0, Math.PI * 2);
             ctx.fill();
         }
+        const kindFill = n.kind === "PDF"
+            ? (data.dark ? "#f43f5e" : "#e11d48")
+            : n.kind === "Canvas"
+                ? (data.dark ? "#10b981" : "#059669")
+                : (n.kind === "DB" || n.kind === "Database")
+                    ? (data.dark ? "#0ea5e9" : "#0284c7")
+                    : nodeFill;
         ctx.fillStyle = (n.is_center || isHover)
             ? accent
-            : (hovered ? (isNb ? nodeFill : dimNodeFill) : nodeFill);
+            : (hovered ? (isNb ? kindFill : dimNodeFill) : kindFill);
         ctx.beginPath();
         ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
         ctx.fill();

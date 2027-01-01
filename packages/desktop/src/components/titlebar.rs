@@ -40,7 +40,11 @@ pub fn DesktopTitlebar() -> Element {
     rsx! {
         header {
             "data-print-hide": "true",
-            class: "h-12 w-full shrink-0 bg-muted/40 border-b border-border flex items-center select-none z-40",
+            class: if (state.dark_mode)() {
+                "h-12 w-full shrink-0 bg-sidebar border-b border-sidebar-border flex items-center select-none z-40"
+            } else {
+                "h-12 w-full shrink-0 bg-muted/40 border-b border-border flex items-center select-none z-40"
+            },
 
             // Left sidebar header strip (matches left_sidebar_width when open)
             if left_open {

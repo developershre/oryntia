@@ -147,7 +147,7 @@ pub fn GraphView(#[props(default = false)] split_mode: bool) -> Element {
     };
 
     let is_attachment_kind = |kind: &str| {
-        matches!(kind, "PDF" | "IMG" | "AUD" | "VID")
+        matches!(kind, "IMG" | "AUD" | "VID")
     };
 
     // Filter nodes by attachment toggle and text query
@@ -304,7 +304,7 @@ pub fn GraphView(#[props(default = false)] split_mode: bool) -> Element {
                 if Some(id) == active_p.as_ref() {
                     return true;
                 }
-                if !inc_att && matches!(n.doc_kind.as_str(), "PDF" | "IMG" | "AUD" | "VID") {
+                if !inc_att && matches!(n.doc_kind.as_str(), "IMG" | "AUD" | "VID") {
                     return false;
                 }
                 if !q_l.is_empty() && !n.title.to_ascii_lowercase().contains(&q_l) {

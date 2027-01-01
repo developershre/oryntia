@@ -18,7 +18,7 @@ use ui::components::ui::dropdown::{
 use ui::components::ui::input::Input;
 use ui::components::ui::scroll_area::{ScrollArea, ScrollAreaOrientation, ScrollAreaViewport};
 use ui::components::ui::switch::Switch;
-use ui::icons::{CheckIcon, ChevronDownIcon};
+use ui::icons::{CheckIcon, ChevronDownIcon, CloseIcon};
 
 use crate::components::titlebar::WindowCaptionControls;
 use crate::i18n::{strings, AppLanguage};
@@ -337,7 +337,12 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
             },
 
             // Custom Frameless Titlebar & Windows Menu for Settings Window
-            header { class: "h-9 w-full shrink-0 bg-muted/40 border-b border-border flex items-center justify-between select-none z-40",
+            header {
+                class: if dark() {
+                    "h-10 w-full shrink-0 bg-sidebar border-b border-sidebar-border flex items-center justify-between select-none z-40"
+                } else {
+                    "h-10 w-full shrink-0 bg-muted/40 border-b border-border flex items-center justify-between select-none z-40"
+                },
                 div { class: "flex items-center gap-2 pl-2.5",
                     img { src: crate::APP_LOGO, alt: "Orynthia", class: "h-4 w-4 rounded-sm" }
                     span { class: "text-xs font-semibold text-foreground", "{window_title}" }
@@ -363,11 +368,34 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                     // Left Settings Navigation Sidebar
                 aside { class: "w-56 shrink-0 border-r border-sidebar-border bg-sidebar text-sidebar-foreground flex flex-col min-h-0",
                     div { class: "p-3 border-b border-sidebar-border",
-                        Input {
-                            value: search(),
-                            placeholder: "Search settings...",
-                            class: "h-8 text-xs bg-background rounded-lg",
-                            on_value_change: move |v| search.set(v),
+                        div { class: "relative flex items-center",
+                            Input {
+                                value: search(),
+                                placeholder: "Search settings...",
+                                class: "h-8 text-xs bg-background rounded-lg pr-7",
+                                on_value_change: move |v: String| {
+                                    let q_low = v.trim().to_ascii_lowercase();
+                                    if !q_low.is_empty() && !section().label().to_ascii_lowercase().contains(&q_low) {
+                                        if let Some(first_opt) = SettingsSection::OPTIONS
+                                            .iter()
+                                            .chain(SettingsSection::CORE_PLUGINS.iter())
+                                            .find(|s| s.label().to_ascii_lowercase().contains(&q_low))
+                                        {
+                                            section.set(*first_opt);
+                                        }
+                                    }
+                                    search.set(v);
+                                },
+                            }
+                            if !search().is_empty() {
+                                button {
+                                    r#type: "button",
+                                    title: "Clear search",
+                                    class: "absolute right-2 h-5 w-5 rounded inline-flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer",
+                                    onclick: move |_| search.set(String::new()),
+                                    CloseIcon { size: 12 }
+                                }
+                            }
                         }
                     }
 
@@ -375,6 +403,11 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                         orientation: ScrollAreaOrientation::Vertical,
                         class: "flex-1 min-h-0",
                         ScrollAreaViewport { class: "h-full w-full overflow-y-auto overflow-x-hidden p-2 space-y-1",
+                            if filtered_options.is_empty() && filtered_plugins.is_empty() {
+                                p { class: "px-2.5 py-4 text-xs text-muted-foreground text-center",
+                                    "No matching settings."
+                                }
+                            }
                             if !filtered_options.is_empty() {
                                 div { class: "px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground",
                                     "Options"
@@ -432,9 +465,21 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                         orientation: ScrollAreaOrientation::Vertical,
                         class: "flex-1 min-h-0",
                         ScrollAreaViewport { class: "h-full w-full overflow-y-auto overflow-x-hidden p-8",
-                            div { class: "max-w-2xl mx-auto space-y-5",
-                                h1 { class: "text-lg font-semibold tracking-tight",
-                                    "{section().label()}"
+                            div { class: "max-w-3xl mx-auto space-y-6",
+                                div { class: "flex items-start justify-between gap-4 border-b border-border/60 pb-4",
+                                    div { class: "space-y-1",
+                                        h1 { class: "text-xl font-semibold tracking-tight text-foreground",
+                                            "{section().label()}"
+                                        }
+                                        p { class: "text-xs text-muted-foreground",
+                                            "{section().description()}"
+                                        }
+                                    }
+                                    if let Some(note) = status_note() {
+                                        span { class: "px-2.5 py-1 rounded-full bg-primary/10 text-primary text-[11px] font-medium shrink-0",
+                                            "{note}"
+                                        }
+                                    }
                                 }
 
                                 match section() {
@@ -493,7 +538,7 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                                 div { class: "space-y-0.5",
                                                     div { class: "text-sm font-medium", "App JSON Store" }
                                                     div { class: "text-xs text-muted-foreground font-mono",
-                                                        "data/orynthia_app.json"
+                                                        ".oryntia/orynthia_app.json"
                                                     }
                                                 }
                                                 Badge { variant: BadgeVariant::Outline, "JSON" }

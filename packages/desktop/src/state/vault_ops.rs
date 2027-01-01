@@ -106,6 +106,26 @@ impl WorkspaceState {
                         self.db.set(Some(database.clone()));
                         self.start_vault_watcher(root.clone());
 
+                        if database.needs_rebuild() {
+                            let db_bg = database.clone();
+                            let root_bg = root.clone();
+                            let mut st_bg = *self;
+                            spawn(async move {
+                                let res = tokio::task::spawn_blocking(move || db_bg.rebuild_index(&root_bg)).await;
+                                if let Ok(Ok(_)) = res {
+                                    if let Some(cur_db) = (st_bg.db)() {
+                                        if let Ok(new_stats) = cur_db.stats() {
+                                            st_bg.vault_stats.set(new_stats);
+                                        }
+                                        if let Ok(new_tags) = cur_db.all_tags() {
+                                            st_bg.all_tags.set(new_tags);
+                                        }
+                                    }
+                                    crate::run_gc_and_trim();
+                                }
+                            });
+                        }
+
                         // Restore vault tabs & active note from .oryntia/workspace.json
                         let mut restored_tabs: Vec<TabItem> = ws_data
                             .open_tabs

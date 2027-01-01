@@ -14,8 +14,8 @@ use ui::components::ui::input::{Input, InputSize, InputVariant};
 use ui::components::ui::separator::{Separator, SeparatorOrientation};
 use ui::components::ui::tabs::{Tabs, TabsContent, TabsList, TabsTrigger};
 use ui::icons::{
-    ArrowLeftIcon, ArrowRightIcon, CloseIcon, CursorIcon, PencilIcon, RefreshIcon, SaveIcon,
-    SearchIcon, TrashIcon, TypeIcon, ZoomInIcon, ZoomOutIcon,
+    ArrowLeftIcon, ArrowRightIcon, CloseIcon, CursorIcon, NetworkIcon, PencilIcon, RefreshIcon,
+    SaveIcon, SearchIcon, TrashIcon, TypeIcon, ZoomInIcon, ZoomOutIcon,
 };
 
 use crate::state::WorkspaceState;
@@ -370,9 +370,27 @@ pub fn PdfViewer() -> Element {
                     }
                 }
             },
-            // Toolbar
-            div { class: "h-10 shrink-0 px-3 border-b border-border bg-muted/30 flex items-center justify-between gap-2 text-xs select-none",
+            // Merged Workspace + PDF Toolbar
+            div { class: "h-11 shrink-0 px-4 border-b border-border bg-background flex items-center justify-between gap-2 text-xs select-none",
                 div { class: "flex items-center gap-2 min-w-0",
+                    div { class: "flex items-center gap-0.5 shrink-0",
+                        button {
+                            r#type: "button",
+                            disabled: !state.can_go_back(),
+                            title: "Navigate back",
+                            class: "h-7 w-7 rounded-md inline-flex items-center justify-center text-muted-foreground hover:bg-muted/70 hover:text-foreground transition-colors disabled:opacity-30 cursor-pointer disabled:cursor-default",
+                            onclick: move |_| state.go_back(),
+                            ArrowLeftIcon { size: 15 }
+                        }
+                        button {
+                            r#type: "button",
+                            disabled: !state.can_go_forward(),
+                            title: "Navigate forward",
+                            class: "h-7 w-7 rounded-md inline-flex items-center justify-center text-muted-foreground hover:bg-muted/70 hover:text-foreground transition-colors disabled:opacity-30 cursor-pointer disabled:cursor-default",
+                            onclick: move |_| state.go_forward(),
+                            ArrowRightIcon { size: 15 }
+                        }
+                    }
                     Badge { variant: BadgeVariant::Outline, class: "text-[10px]", "PDF" }
                     span { class: "truncate text-foreground/90 font-medium max-w-44", "{file_label}" }
                     if has_unsaved {
@@ -623,6 +641,19 @@ pub fn PdfViewer() -> Element {
                             mode.set(PdfDisplayMode::Text);
                         },
                         "Text"
+                    }
+                    Separator { orientation: SeparatorOrientation::Vertical, class: "h-4 mx-0.5" }
+                    Button {
+                        variant: if (state.graph_split_open)() { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                        size: ButtonSize::Sm,
+                        class: "h-7 px-2 text-[11px] text-muted-foreground hover:text-foreground gap-1",
+                        title: "Knowledge Graph",
+                        onclick: move |_| {
+                            let next = !(state.graph_split_open)();
+                            state.graph_split_open.set(next);
+                        },
+                        NetworkIcon { size: 12 }
+                        "Graph"
                     }
                 }
             }

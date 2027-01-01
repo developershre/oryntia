@@ -2,7 +2,7 @@ use dioxus::desktop::{use_window, Config, DesktopContext, LogicalSize, WindowBui
 use dioxus::prelude::*;
 
 use components::DesktopTitlebar;
-use keybindings::ShortcutAction;
+use keybindings::{KeyBinding, ShortcutAction};
 use state::{
     open_app_settings_db, EditorMode, LeftPanel, SettingsEvent, TemplatePickerMode,
     WorkspaceState,
@@ -470,6 +470,8 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
     let mut tpl_note_title = use_signal(String::new);
     let mut cmd_query = use_signal(String::new);
     let mut cmd_selected = use_signal(|| 0usize);
+    let mut cmd_hotkey_mode = use_signal(|| false);
+    let mut cmd_recording_action = use_signal(|| Option::<ShortcutAction>::None);
     let mut goto_line_input = use_signal(String::new);
     // Periodic idle garbage collection + working-set trim so long sessions stay under low RAM.
     use_effect(move || {
@@ -499,6 +501,28 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                 format!("{theme_cls}{gpu_cls}h-screen w-screen overflow-hidden flex flex-col bg-background text-foreground outline-none focus:outline-none focus-visible:outline-none{resize_cls}")
             },
             onkeydown: move |e: KeyboardEvent| {
+                if command_palette_open {
+                    if let Some(rec_action) = cmd_recording_action() {
+                        e.prevent_default();
+                        e.stop_propagation();
+                        if e.key() == Key::Escape {
+                            cmd_recording_action.set(None);
+                        } else if let Some(binding) = KeyBinding::from_keyboard_event(&e) {
+                            let formatted = binding.format_lower();
+                            let mut updated = (state.keybindings)();
+                            if updated.set(rec_action, &formatted) {
+                                if let Some(db) = (state.app_db)() {
+                                    let _ = db.set_setting("keybindings", &updated.to_json());
+                                }
+                                state.keybindings.set(updated);
+                                state.notify(format!("Hotkey set: {} → {}", rec_action.label(), formatted));
+                            }
+                            cmd_recording_action.set(None);
+                        }
+                        return;
+                    }
+                }
+
                 if is_devtools_shortcut(&e) {
                     e.prevent_default();
                     toggle_devtools(&win_for_keys);
@@ -917,6 +941,7 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                     ("rebuild_index", "Refresh & rebuild vault index", String::new()),
                     ("optimize_db", "Optimize & compact storage", String::new()),
                     ("manage_vaults", "Manage vaults...", String::new()),
+                    ("customize_hotkeys", "Hotkeys: Customize keyboard shortcuts...", String::new()),
                     ("settings", "Open Settings", kb.get(ShortcutAction::OpenSettings)),
                 ];
                 if (state.plugin_daily_notes)() {
@@ -997,20 +1022,26 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                             if !open {
                                 cmd_query.set(String::new());
                                 cmd_selected.set(0);
+                                cmd_hotkey_mode.set(false);
+                                cmd_recording_action.set(None);
                             }
                         },
                         DialogOverlay {
                             dismiss: DismissBehavior {
-                                escape_key: true,
+                                escape_key: cmd_recording_action().is_none(),
                                 outside_pointer: true,
                                 focus_outside: false,
                             },
                         }
-                        DialogContent { class: "max-w-md p-0 overflow-hidden",
+                        DialogContent { class: "max-w-lg p-0 overflow-hidden",
                             div { class: "flex items-center gap-2 p-3 border-b border-border",
                                 Input {
                                     size: InputSize::Sm,
-                                    placeholder: "Type a command...",
+                                    placeholder: if cmd_hotkey_mode() {
+                                        "Filter hotkeys to customize..."
+                                    } else {
+                                        "Type a command..."
+                                    },
                                     onmounted: move |evt: MountedEvent| {
                                         spawn(async move {
                                             let _ = evt.set_focus(true).await;
@@ -1026,6 +1057,17 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                                         );
                                     },
                                     onkeydown: move |e: KeyboardEvent| {
+                                        if cmd_recording_action().is_some() {
+                                            return;
+                                        }
+                                        if cmd_hotkey_mode() {
+                                            if e.key() == Key::Escape {
+                                                e.prevent_default();
+                                                cmd_hotkey_mode.set(false);
+                                                cmd_query.set(String::new());
+                                            }
+                                            return;
+                                        }
                                         match e.key() {
                                             Key::ArrowDown => {
                                                 e.prevent_default();
@@ -1050,10 +1092,16 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                                             Key::Enter => {
                                                 e.prevent_default();
                                                 if let Some(&(id, _, _)) = filtered_for_enter.get(active_cmd_idx) {
-                                                    state.command_palette_open.set(false);
-                                                    cmd_query.set(String::new());
-                                                    cmd_selected.set(0);
-                                                    execute_palette_command(id, state, &win_enter);
+                                                    if id == "customize_hotkeys" {
+                                                        cmd_hotkey_mode.set(true);
+                                                        cmd_query.set(String::new());
+                                                        cmd_selected.set(0);
+                                                    } else {
+                                                        state.command_palette_open.set(false);
+                                                        cmd_query.set(String::new());
+                                                        cmd_selected.set(0);
+                                                        execute_palette_command(id, state, &win_enter);
+                                                    }
                                                 }
                                             }
                                             Key::Escape => {
@@ -1067,6 +1115,20 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                                     },
                                 }
                                 Button {
+                                    variant: if cmd_hotkey_mode() { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                                    size: ButtonSize::Sm,
+                                    title: "Customize hotkeys",
+                                    class: "h-8 px-2.5 text-xs shrink-0",
+                                    onclick: move |_| {
+                                        let next = !cmd_hotkey_mode();
+                                        cmd_hotkey_mode.set(next);
+                                        cmd_recording_action.set(None);
+                                        cmd_query.set(String::new());
+                                        cmd_selected.set(0);
+                                    },
+                                    if cmd_hotkey_mode() { "Commands" } else { "Hotkeys" }
+                                }
+                                Button {
                                     variant: ButtonVariant::Ghost,
                                     size: ButtonSize::IconSm,
                                     title: "Close (Esc)",
@@ -1076,12 +1138,122 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                                         state.command_palette_open.set(false);
                                         cmd_query.set(String::new());
                                         cmd_selected.set(0);
+                                        cmd_hotkey_mode.set(false);
+                                        cmd_recording_action.set(None);
                                     },
                                     CloseIcon { size: 15 }
                                 }
                             }
-                            div { class: "max-h-72 overflow-y-auto p-1.5 space-y-0.5 text-xs",
-                                if filtered.is_empty() {
+                            if let Some(rec_act) = cmd_recording_action() {
+                                div { class: "mx-3 mt-2 rounded-md border border-primary/40 bg-primary/10 px-3 py-2 text-xs text-primary flex items-center justify-between gap-2",
+                                    span { "Press new key combination for \"{rec_act.label()}\" (Esc to cancel)..." }
+                                    button {
+                                        r#type: "button",
+                                        class: "text-[11px] underline cursor-pointer shrink-0",
+                                        onclick: move |_| cmd_recording_action.set(None),
+                                        "Cancel"
+                                    }
+                                }
+                            }
+                            div { class: "max-h-80 overflow-y-auto p-1.5 space-y-0.5 text-xs",
+                                if cmd_hotkey_mode() {
+                                    {
+                                        let kb_cur = (state.keybindings)();
+                                        let matching_actions: Vec<ShortcutAction> = ShortcutAction::ALL
+                                            .iter()
+                                            .copied()
+                                            .filter(|a| {
+                                                q.is_empty()
+                                                    || a.label().to_ascii_lowercase().contains(&q)
+                                                    || kb_cur.get(*a).to_ascii_lowercase().contains(&q)
+                                            })
+                                            .collect();
+                                        let any_custom = ShortcutAction::ALL.iter().any(|a| !kb_cur.is_default(*a));
+                                        rsx! {
+                                            if any_custom {
+                                                div { class: "flex items-center justify-between px-2 py-1 text-[11px] text-muted-foreground",
+                                                    span { "Click any shortcut to record a custom hotkey." }
+                                                    button {
+                                                        r#type: "button",
+                                                        class: "text-primary hover:underline cursor-pointer",
+                                                        onclick: move |_| {
+                                                            let defaults = keybindings::KeybindingsConfig::default();
+                                                            if let Some(db) = (state.app_db)() {
+                                                                let _ = db.set_setting("keybindings", &defaults.to_json());
+                                                            }
+                                                            state.keybindings.set(defaults);
+                                                            cmd_recording_action.set(None);
+                                                            state.notify("All hotkeys reset to defaults");
+                                                        },
+                                                        "Reset all"
+                                                    }
+                                                }
+                                            }
+                                            if matching_actions.is_empty() {
+                                                div { class: "px-3 py-6 text-center text-muted-foreground",
+                                                    "No matching hotkeys."
+                                                }
+                                            } else {
+                                                for act in matching_actions {
+                                                    {
+                                                        let keys = kb_cur.get(act);
+                                                        let is_rec = cmd_recording_action() == Some(act);
+                                                        let is_custom = !kb_cur.is_default(act);
+                                                        let has_conflict = !kb_cur.conflicts_for(act).is_empty();
+                                                        rsx! {
+                                                            div {
+                                                                key: "pal-hk-{act.id()}",
+                                                                class: "w-full flex items-center justify-between gap-2 rounded-md px-3 py-2 hover:bg-accent/50",
+                                                                div { class: "min-w-0 flex items-center gap-2",
+                                                                    span { class: "truncate text-foreground", "{act.label()}" }
+                                                                    if has_conflict {
+                                                                        span { class: "text-[10px] text-amber-400 font-medium shrink-0", "Conflict" }
+                                                                    }
+                                                                }
+                                                                div { class: "flex items-center gap-1.5 shrink-0",
+                                                                    if is_custom {
+                                                                        button {
+                                                                            r#type: "button",
+                                                                            title: "Reset to default",
+                                                                            class: "px-1.5 py-0.5 rounded text-[10px] text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer",
+                                                                            onclick: move |_| {
+                                                                                let mut updated = (state.keybindings)();
+                                                                                updated.reset(act);
+                                                                                if let Some(db) = (state.app_db)() {
+                                                                                    let _ = db.set_setting("keybindings", &updated.to_json());
+                                                                                }
+                                                                                state.keybindings.set(updated);
+                                                                                cmd_recording_action.set(None);
+                                                                                state.notify(format!("Reset hotkey: {}", act.label()));
+                                                                            },
+                                                                            "Reset"
+                                                                        }
+                                                                    }
+                                                                    button {
+                                                                        r#type: "button",
+                                                                        class: if is_rec {
+                                                                            "px-2 py-0.5 rounded border border-primary bg-primary/15 text-primary font-mono text-[10px] cursor-pointer"
+                                                                        } else {
+                                                                            "px-2 py-0.5 rounded border border-border bg-muted/50 hover:border-primary/50 text-foreground font-mono text-[10px] cursor-pointer"
+                                                                        },
+                                                                        onclick: move |_| {
+                                                                            if is_rec {
+                                                                                cmd_recording_action.set(None);
+                                                                            } else {
+                                                                                cmd_recording_action.set(Some(act));
+                                                                            }
+                                                                        },
+                                                                        if is_rec { "Press keys..." } else if keys.is_empty() { "Set key" } else { "{keys}" }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else if filtered.is_empty() {
                                     div { class: "px-3 py-6 text-center text-muted-foreground",
                                         "No matching commands."
                                     }
@@ -1090,26 +1262,61 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                                         {
                                             let win_c = win_list.clone();
                                             let is_sel = idx == active_cmd_idx;
+                                            let mapped_action = palette_command_action(id);
+                                            let is_rec_row = mapped_action.is_some() && cmd_recording_action() == mapped_action;
                                             rsx! {
                                                 button {
                                                     id: "cmd-palette-item-{idx}",
                                                     style: "scroll-margin: 6px;",
                                                     r#type: "button",
                                                     class: if is_sel {
-                                                        "w-full flex items-center justify-between rounded-md px-3 py-2 text-left bg-accent text-accent-foreground cursor-pointer"
+                                                        "w-full flex items-center justify-between gap-2 rounded-md px-3 py-2 text-left bg-accent text-accent-foreground cursor-pointer"
                                                     } else {
-                                                        "w-full flex items-center justify-between rounded-md px-3 py-2 text-left hover:bg-accent/60 text-foreground cursor-pointer"
+                                                        "w-full flex items-center justify-between gap-2 rounded-md px-3 py-2 text-left hover:bg-accent/60 text-foreground cursor-pointer"
                                                     },
                                                     onmouseenter: move |_| cmd_selected.set(idx),
                                                     onclick: move |_| {
-                                                        state.command_palette_open.set(false);
-                                                        cmd_query.set(String::new());
-                                                        cmd_selected.set(0);
-                                                        execute_palette_command(id, state, &win_c);
+                                                        if id == "customize_hotkeys" {
+                                                            cmd_hotkey_mode.set(true);
+                                                            cmd_query.set(String::new());
+                                                            cmd_selected.set(0);
+                                                        } else {
+                                                            state.command_palette_open.set(false);
+                                                            cmd_query.set(String::new());
+                                                            cmd_selected.set(0);
+                                                            execute_palette_command(id, state, &win_c);
+                                                        }
                                                     },
-                                                    span { "{label}" }
-                                                    if !shortcut.is_empty() {
-                                                        span { class: "text-[10px] text-muted-foreground font-mono", "{shortcut}" }
+                                                    span { class: "truncate", "{label}" }
+                                                    div { class: "flex items-center gap-1.5 shrink-0",
+                                                        if let Some(act) = mapped_action {
+                                                            button {
+                                                                r#type: "button",
+                                                                title: "Click to assign custom hotkey",
+                                                                class: if is_rec_row {
+                                                                    "px-1.5 py-0.5 rounded border border-primary bg-primary/15 text-primary font-mono text-[10px] cursor-pointer"
+                                                                } else {
+                                                                    "px-1.5 py-0.5 rounded border border-border/70 bg-muted/40 hover:border-primary/50 text-muted-foreground hover:text-foreground font-mono text-[10px] cursor-pointer"
+                                                                },
+                                                                onclick: move |e: MouseEvent| {
+                                                                    e.stop_propagation();
+                                                                    if is_rec_row {
+                                                                        cmd_recording_action.set(None);
+                                                                    } else {
+                                                                        cmd_recording_action.set(Some(act));
+                                                                    }
+                                                                },
+                                                                if is_rec_row {
+                                                                    "Press keys..."
+                                                                } else if shortcut.is_empty() {
+                                                                    "Set key"
+                                                                } else {
+                                                                    "{shortcut}"
+                                                                }
+                                                            }
+                                                        } else if !shortcut.is_empty() {
+                                                            span { class: "text-[10px] text-muted-foreground font-mono", "{shortcut}" }
+                                                        }
                                                     }
                                                 }
                                             }
@@ -1649,5 +1856,31 @@ fn execute_palette_command(id: &str, mut state: WorkspaceState, win: &DesktopCon
             toggle_devtools(win);
         }
         _ => {}
+    }
+}
+
+
+fn palette_command_action(id: &str) -> Option<ShortcutAction> {
+    match id {
+        "new_note" => Some(ShortcutAction::NewNote),
+        "insert_edit_checkbox" => Some(ShortcutAction::InsertEditCheckbox),
+        "new_folder" => Some(ShortcutAction::NewFolder),
+        "new_tab" => Some(ShortcutAction::NewTab),
+        "close_tab" => Some(ShortcutAction::CloseTab),
+        "next_tab" => Some(ShortcutAction::NextTab),
+        "prev_tab" => Some(ShortcutAction::PrevTab),
+        "save" => Some(ShortcutAction::Save),
+        "go_back" => Some(ShortcutAction::NavigateBack),
+        "go_forward" => Some(ShortcutAction::NavigateForward),
+        "toggle_mode" => Some(ShortcutAction::ToggleMode),
+        "find_note" => Some(ShortcutAction::FindInNote),
+        "search_vault" => Some(ShortcutAction::GlobalSearch),
+        "graph" => Some(ShortcutAction::ToggleGraph),
+        "db_builder" => Some(ShortcutAction::OpenDbBuilder),
+        "assistant" => Some(ShortcutAction::OpenAssistant),
+        "toggle_left" => Some(ShortcutAction::ToggleLeftSidebar),
+        "toggle_right" => Some(ShortcutAction::ToggleRightSidebar),
+        "settings" => Some(ShortcutAction::OpenSettings),
+        _ => None,
     }
 }

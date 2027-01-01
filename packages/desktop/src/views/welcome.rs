@@ -109,10 +109,8 @@ pub fn WelcomeView(#[props(default = false)] is_standalone_manager: bool) -> Ele
     let win_drag = window.clone();
     let win_min = window.clone();
     let win_close = window.clone();
-    let win_qs = window.clone();
     let win_create = window.clone();
     let win_open = window.clone();
-    let win_launch = window.clone();
 
     let known_vaults = (state.known_vaults)();
     let has_vaults = !known_vaults.is_empty();
@@ -266,20 +264,6 @@ pub fn WelcomeView(#[props(default = false)] is_standalone_manager: bool) -> Ele
                                 "Orynthia"
                             }
                             p { class: "text-xs text-muted-foreground", "Version {crate::APP_VERSION}" }
-                            if !has_vaults && !create_mode() {
-                                div { class: "pt-3",
-                                    button {
-                                        r#type: "button",
-                                        class: "h-8 px-10 rounded-md bg-[#7c5cff] hover:bg-[#6c48ff] text-white text-xs font-medium shadow-sm transition-colors cursor-pointer",
-                                        onclick: move |_| {
-                                            let dir = WorkspaceState::default_workspace_dir();
-                                            let _ = std::fs::create_dir_all(&dir);
-                                            open_target_vault(state, dir, win_qs.clone(), is_standalone_manager);
-                                        },
-                                        "{tr.quick_start}"
-                                    }
-                                }
-                            }
                         }
 
                         if create_mode() {
@@ -424,26 +408,6 @@ pub fn WelcomeView(#[props(default = false)] is_standalone_manager: bool) -> Ele
                                             }
                                         },
                                         "{tr.open}"
-                                    }
-                                }
-
-                                div { class: "py-4 flex items-center justify-between gap-4",
-                                    div { class: "space-y-0.5",
-                                        div { class: "text-sm font-medium text-foreground", "{tr.open_app_workspace}" }
-                                        div { class: "text-xs text-muted-foreground",
-                                            "{tr.open_app_workspace_desc}"
-                                        }
-                                    }
-                                    Button {
-                                        variant: ButtonVariant::Secondary,
-                                        size: ButtonSize::Sm,
-                                        class: "h-8 px-5 text-xs shrink-0",
-                                        onclick: move |_| {
-                                            let dir = WorkspaceState::default_workspace_dir();
-                                            let _ = std::fs::create_dir_all(&dir);
-                                            open_target_vault(state, dir, win_launch.clone(), is_standalone_manager);
-                                        },
-                                        "{tr.launch}"
                                     }
                                 }
                             }

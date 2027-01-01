@@ -196,14 +196,16 @@ pub fn LeftSidebar() -> Element {
                     }
                 }
                 LeftPanel::Search => {
+                    let _stats_tick = (state.vault_stats)();
                     let hits = state.search_vault(&query);
+                    let highlight_terms = extract_highlight_terms(&query);
 
                     rsx! {
-                        div { class: "flex-1 flex flex-col min-h-0 p-3 gap-2.5",
+                        div { class: "flex-1 flex flex-col min-h-0 p-3 gap-2",
                             div { class: "relative flex items-center",
                                 Input {
                                     value: query.clone(),
-                                    placeholder: "Search...",
+                                    placeholder: "Search notes, PDFs, canvas, #tag...",
                                     class: "h-9 text-sm bg-background rounded-lg px-3.5 pr-8",
                                     on_value_change: move |val| state.search_query.set(val),
                                 }
@@ -226,8 +228,8 @@ pub fn LeftSidebar() -> Element {
                                 }
                             } else if query.trim().is_empty() {
                                 div { class: "pt-4 px-2 text-center",
-                                    p { class: "text-sm text-muted-foreground leading-relaxed",
-                                        "Type to search note titles, content, and tags across your vault."
+                                    p { class: "text-xs text-muted-foreground leading-relaxed",
+                                        "Search across Markdown notes, PDFs, Canvas boards, and DB schemas (supports #tag, path:, type:pdf)."
                                     }
                                 }
                             } else if hits.is_empty() {
@@ -235,11 +237,21 @@ pub fn LeftSidebar() -> Element {
                                     p { class: "text-sm text-muted-foreground", "No matches found." }
                                 }
                             } else {
+                                div { class: "flex items-center justify-between px-1 text-[11px] text-muted-foreground",
+                                    span {
+                                        if hits.len() == 1 {
+                                            "1 result"
+                                        } else {
+                                            "{hits.len()} results"
+                                        }
+                                    }
+                                }
                                 div { class: "flex-1 min-h-0 overflow-y-auto overflow-x-hidden space-y-1",
                                     for hit in hits {
                                         {
                                             let is_active = (state.active_note_path)().as_ref() == Some(&hit.file_path);
                                             let click_path = hit.file_path.clone();
+                                            let rel_display = hit.file_path.to_string_lossy().replace('\\', "/");
                                             rsx! {
                                                 button {
                                                     r#type: "button",
@@ -250,14 +262,21 @@ pub fn LeftSidebar() -> Element {
                                                     },
                                                     onclick: move |_| state.open_note(click_path.clone()),
                                                     div { class: "w-full flex items-center justify-between gap-2 text-sm font-medium",
-                                                        span { class: "truncate", "{hit.title}" }
+                                                        span { class: "truncate",
+                                                            { render_highlighted_text(&hit.title, &highlight_terms) }
+                                                        }
                                                         span { class: "text-[10px] uppercase px-1 rounded bg-muted text-muted-foreground shrink-0",
                                                             "{hit.doc_kind}"
                                                         }
                                                     }
+                                                    if rel_display.contains('/') {
+                                                        span { class: "text-[10px] text-muted-foreground/70 truncate w-full",
+                                                            "{rel_display}"
+                                                        }
+                                                    }
                                                     if !hit.snippet.is_empty() {
                                                         p { class: "text-xs text-muted-foreground line-clamp-2",
-                                                            "{hit.snippet}"
+                                                            { render_highlighted_text(&hit.snippet, &highlight_terms) }
                                                         }
                                                     }
                                                 }
@@ -1004,6 +1023,120 @@ fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+
+fn extract_highlight_terms(raw_query: &str) -> Vec<String> {
+    let mut terms = Vec::new();
+    let mut chars = raw_query.trim().chars().peekable();
+    while let Some(&c) = chars.peek() {
+        if c.is_whitespace() {
+            chars.next();
+            continue;
+        }
+        if c == '"' {
+            chars.next();
+            let mut phrase = String::new();
+            for ch in chars.by_ref() {
+                if ch == '"' {
+                    break;
+                }
+                phrase.push(ch);
+            }
+            let t = phrase.trim().to_ascii_lowercase();
+            if !t.is_empty() {
+                terms.push(t);
+            }
+        } else {
+            let mut tok = String::new();
+            while let Some(&ch) = chars.peek() {
+                if ch.is_whitespace() {
+                    break;
+                }
+                tok.push(ch);
+                chars.next();
+            }
+            let low = tok.to_ascii_lowercase();
+            if low.starts_with("tag:")
+                || low.starts_with("path:")
+                || low.starts_with("folder:")
+                || low.starts_with("type:")
+                || low.starts_with("kind:")
+                || low.starts_with("ext:")
+                || low.starts_with("after:")
+                || low.starts_with("before:")
+            {
+                continue;
+            }
+            let clean = low.trim_start_matches('#');
+            if !clean.is_empty() {
+                terms.push(clean.to_string());
+            }
+        }
+    }
+    terms.sort_by(|a, b| b.len().cmp(&a.len()));
+    terms.dedup();
+    terms
+}
+
+fn match_term_at(haystack: &str, byte_idx: usize, term_lower: &str) -> Option<usize> {
+    let rest = haystack.get(byte_idx..)?;
+    let mut h_chars = rest.char_indices();
+    let mut end_offset = 0usize;
+    for tc in term_lower.chars() {
+        let (idx, hc) = h_chars.next()?;
+        if !hc.eq_ignore_ascii_case(&tc) && hc.to_lowercase().next() != Some(tc) {
+            return None;
+        }
+        end_offset = idx + hc.len_utf8();
+    }
+    (end_offset > 0).then_some(byte_idx + end_offset)
+}
+
+fn render_highlighted_text(text: &str, terms: &[String]) -> Element {
+    if terms.is_empty() || text.is_empty() {
+        return rsx! { "{text}" };
+    }
+    let mut segments: Vec<(bool, String)> = Vec::new();
+    let mut cursor = 0usize;
+    let mut idx = 0usize;
+    while idx < text.len() {
+        let mut matched_end = None;
+        for term in terms {
+            if let Some(end) = match_term_at(text, idx, term) {
+                matched_end = Some(end);
+                break;
+            }
+        }
+        if let Some(end) = matched_end {
+            if idx > cursor {
+                segments.push((false, text[cursor..idx].to_string()));
+            }
+            segments.push((true, text[idx..end].to_string()));
+            cursor = end;
+            idx = end;
+        } else {
+            let step = text[idx..].chars().next().map(char::len_utf8).unwrap_or(1);
+            idx += step;
+        }
+    }
+    if cursor < text.len() {
+        segments.push((false, text[cursor..].to_string()));
+    }
+
+    rsx! {
+        for (i, (is_match, part)) in segments.into_iter().enumerate() {
+            if is_match {
+                mark {
+                    key: "hl-{i}",
+                    class: "bg-primary/20 text-primary font-semibold rounded-xs px-0.5",
+                    "{part}"
+                }
+            } else {
+                span { key: "pl-{i}", "{part}" }
             }
         }
     }

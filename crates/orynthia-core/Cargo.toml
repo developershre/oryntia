@@ -14,7 +14,6 @@ thiserror = "2"
 gemini-genai = "0.4"
 lopdf = "0.42"
 notify = "7"
-pdf-extract = "0.12"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 walkdir = "2.5"
 

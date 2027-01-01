@@ -31,6 +31,28 @@ pub(super) enum SettingsSection {
 }
 
 impl SettingsSection {
+    pub(super) const fn description(self) -> &'static str {
+        match self {
+            Self::General => "Language, storage paths, vault index, and workspace startup behavior.",
+            Self::Appearance => "Color theme, typography, and visual styling preferences.",
+            Self::Interface => "Default sidebar visibility, ribbon, and layout behavior.",
+            Self::Editor => "Editing mode, font size, line width, and Markdown authoring options.",
+            Self::FilesAndLinks => "Link resolution, attachments, and file management defaults.",
+            Self::Hotkeys => "Customize keyboard shortcuts across the workspace.",
+            Self::Assistant => "Configure AI providers, models, and vault context grounding.",
+            Self::Performance => "GPU acceleration, memory trimming, and database maintenance.",
+            Self::CorePlugins => "Enable or disable built-in Orynthia workspace capabilities.",
+            Self::About => "Version details, architecture, and local-first storage overview.",
+            Self::PluginBacklinks => "Show incoming and outgoing note references in the right sidebar.",
+            Self::PluginCanvas => "Infinite spatial whiteboard for notes, shapes, and diagrams.",
+            Self::PluginCommandPalette => "Quickly run workspace actions from the keyboard.",
+            Self::PluginDailyNotes => "Create and open dated daily journal notes automatically.",
+            Self::PluginFileRecovery => "Periodic snapshots and safe recovery for note edits.",
+            Self::PluginQuickSwitcher => "Jump to any note, canvas, or schema in your vault.",
+            Self::PluginTemplates => "Reusable Markdown, Canvas, and Database starter templates.",
+        }
+    }
+
     pub(super) const OPTIONS: [Self; 10] = [
         Self::General,
         Self::Appearance,

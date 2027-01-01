@@ -1,6 +1,6 @@
 # Orynthia v1.0.0 Release Notes
 
-**Release Date:** 2026-12-30  
+**Release Date:** 2026-12-31  
 **Tag:** `v1.0.0-Stable`
 
 **Orynthia** is a local-first personal knowledge studio inspired by Obsidian—built from the ground up in **pure Rust** and **Dioxus 0.7** to be **faster, lighter, and more capable out of the box** than Electron-based alternatives.
@@ -26,6 +26,15 @@ Everything—notes (`.md`), infinite whiteboards (`.canvas`), and database schem
 
 ## What's New in v1.0.0
 
+- **Full-Area Markdown Editor & Safe WikiLink Navigation**:
+  - `MarkdownEditor` now fills the full editor container (`max-width: 100%`, word-wrap support, and full-height synchronized `<textarea>` sizing) across Source, Split, and Live Preview modes.
+  - Clicking unresolved WikiLinks or Outgoing Links only opens existing vault files and notifies when a target is missing, instead of auto-creating new pages.
+- **Redesigned Templates Gallery & Live Preview Dialog**:
+  - Clean 3-column card grid with taller (`h-56`), non-interactive live previews rendered directly inside each card (`MarkdownPreviewSurface` for Notes, `CanvasPreviewSurface` for Canvas, `DbSchemaPreviewSurface` for Database).
+  - Template preview modal renders formatted Markdown (`MarkdownPreviewSurface`) in a taller `60vh` viewport instead of raw Markdown source.
+- **AI Markdown Guide & Build Performance**:
+  - Added [docs/ai-markdown-guide.md](docs/ai-markdown-guide.md) documenting Orynthia's Markdown syntax and copy-pasteable AI prompting guidelines.
+  - Optimized Cargo dev/release profiles (`incremental = true`, `debug = "line-tables-only"`, parallel `codegen-units = 16` in release), removed unused `async-openai` from `orynthia-core`, and eliminated release-mode compiler warnings.
 - **Live Preview Multi-Line Editing & Floating Context Menu**:
   - Multi-line/block selection in Live Preview (`Shift+Arrow`, `Shift+Home/End`, `Shift+Click`, `Ctrl+A`) with `Backspace`/`Delete`, `Ctrl+C`/`Ctrl+X`, `Ctrl+Z`/`Ctrl+Y`, `Tab`/`Shift+Tab`, and inline formatting (`Ctrl+B`, `Ctrl+I`, `Ctrl+K`).
   - Right-click Mini Formatting Toolbar (checkbox styles, table templates, inline formatting) + searchable Context Menu across Markdown, plain-text/code files, Canvas, and DB Editor.

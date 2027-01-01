@@ -148,8 +148,12 @@ struct IndexedNote {
     mtime_secs: u64,
 }
 
+const CURRENT_INDEX_VERSION: u32 = 3;
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct VaultIndexData {
+    #[serde(default)]
+    index_version: u32,
     #[serde(default)]
     tree: Vec<VaultNode>,
     #[serde(default)]
@@ -366,6 +370,12 @@ impl VaultDatabase {
             .clone()
     }
 
+    /// Returns `true` when the cached index is empty or from an older index schema version.
+    pub fn needs_rebuild(&self) -> bool {
+        let guard = self.inner.lock().expect("JSON store mutex poisoned");
+        guard.index.index_version < CURRENT_INDEX_VERSION || guard.index.notes.is_empty()
+    }
+
     /// Scan `vault_root`, update changed notes and cached tree in `.oryntia/index.json`.
     pub fn rebuild_index(&self, vault_root: &Path) -> Result<usize, StorageError> {
         let tree = VaultManager::scan_tree(vault_root)?;
@@ -374,23 +384,28 @@ impl VaultDatabase {
 
         let mut guard = self.inner.lock().expect("JSON store mutex poisoned");
         let mut seen = HashSet::with_capacity(docs.len());
-        let mut any_changed = guard.index.tree != tree;
+        let force_reextract = guard.index.index_version < CURRENT_INDEX_VERSION;
+        let mut any_changed = guard.index.tree != tree || force_reextract;
         guard.index.tree = tree;
+        guard.index.index_version = CURRENT_INDEX_VERSION;
 
         let mut indexed_count = 0usize;
         for (name, rel_path, kind) in &docs {
             let rel_str = normalize_rel_path(rel_path);
             seen.insert(rel_str.clone());
             let title = display_title(rel_path, *kind);
+            let is_pdf = *kind == DocumentKind::Pdf;
+            let is_non_pdf_binary = kind.is_binary() && !is_pdf;
 
-            let (file_len, mtime_secs) = if kind.is_binary() {
+            let (file_len, mtime_secs) = if is_non_pdf_binary {
                 (0, 0)
             } else {
                 let full_path = vault_root.join(rel_path);
                 match fs::metadata(&full_path) {
                     Ok(meta) => {
                         let len = meta.len();
-                        if len > 2 * 1024 * 1024 {
+                        let max_bytes = if is_pdf { 25 * 1024 * 1024 } else { 2 * 1024 * 1024 };
+                        if len > max_bytes {
                             continue;
                         }
                         let mt = meta
@@ -405,7 +420,8 @@ impl VaultDatabase {
                 }
             };
 
-            if !kind.is_binary()
+            if !force_reextract
+                && !is_non_pdf_binary
                 && guard.index.notes.get(&rel_str).is_some_and(|n| {
                     n.file_len == file_len
                         && n.mtime_secs == mtime_secs
@@ -417,8 +433,14 @@ impl VaultDatabase {
                 continue;
             }
 
-            let content = if kind.is_binary() {
+            let content = if is_non_pdf_binary {
                 name.clone()
+            } else if is_pdf {
+                let full_path = vault_root.join(rel_path);
+                match orynthia_core::pdf_editor::extract_pdf_text_for_index(&full_path, 16_384) {
+                    Ok(txt) if !txt.trim().is_empty() => format!("{name} {txt}"),
+                    _ => name.clone(),
+                }
             } else {
                 let full_path = vault_root.join(rel_path);
                 let Ok(bytes) = fs::read(&full_path) else {
@@ -434,7 +456,7 @@ impl VaultDatabase {
                 .get(&rel_str)
                 .is_some_and(|n| n.content_hash == hash && n.title == title);
 
-            if !unchanged {
+            if !unchanged || force_reextract {
                 let mut note = build_indexed_note(
                     guard.index.notes.get(&rel_str).map(|n| n.id.clone()),
                     title,
@@ -549,9 +571,25 @@ impl VaultDatabase {
             return Ok(Vec::new());
         }
         let guard = self.inner.lock().expect("JSON store mutex poisoned");
-        let mut hits = Vec::new();
+        let mut scored_refs: Vec<(u16, &IndexedNote, Option<(usize, usize)>)> = Vec::new();
 
         for n in guard.index.notes.values() {
+            if let Some(ref tf) = parsed.type_filter {
+                let kind_low = n.doc_kind.to_ascii_lowercase();
+                let ext_low = n
+                    .file_path
+                    .rsplit('.')
+                    .next()
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                let matches_type = kind_low == *tf
+                    || ext_low == *tf
+                    || (*tf == "db" && (kind_low == "database" || ext_low == "dbschema" || ext_low == "erd"))
+                    || (*tf == "markdown" && ext_low == "md");
+                if !matches_type {
+                    continue;
+                }
+            }
             if let Some(ref folder) = parsed.path_filter {
                 let p_low = n.file_path.to_ascii_lowercase();
                 if !p_low.contains(folder) {
@@ -582,37 +620,67 @@ impl VaultDatabase {
             }
 
             let mut first_body_pos: Option<(usize, usize)> = None;
+            let mut score: u16 = 0;
             let terms_match = parsed.terms.iter().all(|term| {
-                let title_m = contains_ignore_case(&n.title, term);
+                let exact_title = n.title.eq_ignore_ascii_case(term);
+                let title_m = exact_title || contains_ignore_case(&n.title, term);
                 let tag_m = n.tags.iter().any(|t| contains_ignore_case(t, term));
                 let alias_m = n.aliases.iter().any(|a| contains_ignore_case(a, term));
+                let path_m = contains_ignore_case(&n.file_path, term);
                 let body_pos = find_ignore_case(&n.searchable_text, term);
                 if first_body_pos.is_none() {
                     if let Some(p) = body_pos {
                         first_body_pos = Some((p, term.len()));
                     }
                 }
-                title_m || tag_m || alias_m || body_pos.is_some()
+                if exact_title {
+                    score = score.saturating_add(100);
+                } else if title_m {
+                    score = score.saturating_add(50);
+                }
+                if alias_m {
+                    score = score.saturating_add(35);
+                }
+                if tag_m {
+                    score = score.saturating_add(25);
+                }
+                if path_m {
+                    score = score.saturating_add(15);
+                }
+                if body_pos.is_some() {
+                    score = score.saturating_add(10);
+                }
+                title_m || tag_m || alias_m || path_m || body_pos.is_some()
             });
 
             if terms_match {
+                scored_refs.push((score, n, first_body_pos));
+            }
+        }
+        scored_refs.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then_with(|| a.1.title.to_lowercase().cmp(&b.1.title.to_lowercase()))
+        });
+        let hits = scored_refs
+            .into_iter()
+            .take(limit)
+            .map(|(_, n, first_body_pos)| {
                 let snippet = if let Some((pos, len)) = first_body_pos {
                     extract_snippet(&n.searchable_text, pos, len)
+                } else if !n.searchable_text.is_empty() {
+                    extract_snippet(&n.searchable_text, 0, 0)
                 } else {
-                    n.title.clone()
+                    n.file_path.clone()
                 };
-                hits.push(SearchHit {
+                SearchHit {
                     note_id: n.id.clone(),
                     title: n.title.clone(),
                     file_path: PathBuf::from(&n.file_path),
                     doc_kind: n.doc_kind.clone(),
                     snippet,
-                });
-                if hits.len() >= limit {
-                    break;
                 }
-            }
-        }
+            })
+            .collect();
         Ok(hits)
     }
 
@@ -927,7 +995,10 @@ impl NoteResolver {
         if note_part.is_empty() {
             return None;
         }
-        let lower = note_part.replace('\\', "/").to_ascii_lowercase();
+        let lower = note_part
+            .replace("%20", " ")
+            .replace('\\', "/")
+            .to_ascii_lowercase();
         let md_suffix = format!("/{lower}.md");
         let raw_suffix = format!("/{lower}");
         self.by_rel_lower
@@ -1084,21 +1155,31 @@ fn build_indexed_note(
         }
     }
 
-    let mut searchable_text = String::with_capacity(1_024);
-    for word in content.split_whitespace() {
+    let raw_searchable = match kind {
+        DocumentKind::Canvas => extract_canvas_searchable_text(content, &mut extracted_links),
+        DocumentKind::Database => extract_database_searchable_text(content),
+        _ => content.to_string(),
+    };
+
+    const MAX_SEARCHABLE_CHARS: usize = 16_384;
+    let mut searchable_text = String::with_capacity(raw_searchable.len().min(MAX_SEARCHABLE_CHARS));
+    let mut char_count = 0usize;
+    for word in raw_searchable.split_whitespace() {
         if !searchable_text.is_empty() {
-            if searchable_text.chars().count() >= 1_024 {
+            if char_count >= MAX_SEARCHABLE_CHARS {
                 break;
             }
             searchable_text.push(' ');
+            char_count += 1;
         }
         for ch in word.chars() {
-            if searchable_text.chars().count() >= 1_024 {
+            if char_count >= MAX_SEARCHABLE_CHARS {
                 break;
             }
             searchable_text.push(ch);
+            char_count += 1;
         }
-        if searchable_text.chars().count() >= 1_024 {
+        if char_count >= MAX_SEARCHABLE_CHARS {
             break;
         }
     }
@@ -1151,17 +1232,38 @@ fn collect_yaml_list_or_csv(
 
 fn collect_wikilinks_from_spans(spans: &[InlineSpan], out: &mut Vec<(String, Option<String>)>) {
     for span in spans {
-        let raw = match span {
-            InlineSpan::WikiLink(r) | InlineSpan::Embed(r) => r,
-            _ => continue,
-        };
-        let target_part = raw.split('|').next().unwrap_or(raw).trim();
-        let (note_part, heading) = match target_part.split_once('#') {
-            Some((n, h)) => (n.trim().to_string(), Some(h.trim().to_string())),
-            None => (target_part.to_string(), None),
-        };
-        if !note_part.is_empty() {
-            out.push((raw.clone(), heading));
+        match span {
+            InlineSpan::WikiLink(raw) | InlineSpan::Embed(raw) => {
+                let target_part = raw.split('|').next().unwrap_or(raw).trim();
+                let (note_part, heading) = match target_part.split_once('#') {
+                    Some((n, h)) => (n.trim().to_string(), Some(h.trim().to_string())),
+                    None => (target_part.to_string(), None),
+                };
+                if !note_part.is_empty() {
+                    out.push((raw.clone(), heading));
+                }
+            }
+            InlineSpan::Link { url, .. } => {
+                let trimmed = url.trim();
+                let low = trimmed.to_ascii_lowercase();
+                if trimmed.is_empty()
+                    || low.starts_with("http://")
+                    || low.starts_with("https://")
+                    || low.starts_with("mailto:")
+                    || trimmed.starts_with('#')
+                {
+                    continue;
+                }
+                let decoded = trimmed.replace("%20", " ");
+                let (note_part, heading) = match decoded.split_once('#') {
+                    Some((n, h)) => (n.trim().to_string(), Some(h.trim().to_string())),
+                    None => (decoded.trim().to_string(), None),
+                };
+                if !note_part.is_empty() {
+                    out.push((note_part, heading));
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -1212,6 +1314,7 @@ struct ParsedSearchQuery {
     terms: Vec<String>,
     tag_filters: Vec<String>,
     path_filter: Option<String>,
+    type_filter: Option<String>,
     after_date: Option<String>,
     before_date: Option<String>,
 }
@@ -1221,9 +1324,106 @@ impl ParsedSearchQuery {
         self.terms.is_empty()
             && self.tag_filters.is_empty()
             && self.path_filter.is_none()
+            && self.type_filter.is_none()
             && self.after_date.is_none()
             && self.before_date.is_none()
     }
+}
+
+fn extract_canvas_searchable_text(
+    raw_json: &str,
+    extracted_links: &mut Vec<(String, Option<String>)>,
+) -> String {
+    let doc = orynthia_core::canvas::CanvasDocument::from_json(raw_json);
+    let mut parts = Vec::new();
+    for node in &doc.nodes {
+        match &node.kind {
+            orynthia_core::canvas::CanvasNodeKind::Text { text } => {
+                if !text.trim().is_empty() {
+                    parts.push(text.clone());
+                    for line in text.lines() {
+                        if let Some(spans) = orynthia_core::parse_inline_line(line) {
+                            collect_wikilinks_from_spans(&spans, extracted_links);
+                        }
+                    }
+                }
+            }
+            orynthia_core::canvas::CanvasNodeKind::Frame { title }
+            | orynthia_core::canvas::CanvasNodeKind::Section { title } => {
+                if !title.trim().is_empty() {
+                    parts.push(title.clone());
+                }
+            }
+            orynthia_core::canvas::CanvasNodeKind::Code { code, language } => {
+                if !language.trim().is_empty() {
+                    parts.push(language.clone());
+                }
+                if !code.trim().is_empty() {
+                    parts.push(code.clone());
+                }
+            }
+            orynthia_core::canvas::CanvasNodeKind::Shape { label, .. } => {
+                if !label.trim().is_empty() {
+                    parts.push(label.clone());
+                }
+            }
+            orynthia_core::canvas::CanvasNodeKind::File { file } => {
+                if !file.trim().is_empty() {
+                    parts.push(file.clone());
+                    extracted_links.push((file.clone(), None));
+                }
+            }
+            orynthia_core::canvas::CanvasNodeKind::Schema { title, engine, code } => {
+                if !title.trim().is_empty() {
+                    parts.push(title.clone());
+                }
+                if !engine.trim().is_empty() {
+                    parts.push(engine.clone());
+                }
+                if !code.trim().is_empty() {
+                    parts.push(code.clone());
+                }
+            }
+            orynthia_core::canvas::CanvasNodeKind::Image { src } => {
+                if !src.trim().is_empty() {
+                    parts.push(src.clone());
+                }
+            }
+            orynthia_core::canvas::CanvasNodeKind::Path { .. } => {}
+        }
+    }
+    for edge in &doc.edges {
+        if !edge.label.trim().is_empty() {
+            parts.push(edge.label.clone());
+        }
+    }
+    parts.join(" ")
+}
+
+fn extract_database_searchable_text(raw_json: &str) -> String {
+    let schema = orynthia_core::db_builder::DbSchemaDocument::from_json(raw_json);
+    let mut parts = Vec::new();
+    if !schema.name.trim().is_empty() {
+        parts.push(schema.name.clone());
+    }
+    parts.push(schema.engine.label().to_string());
+    for table in &schema.tables {
+        if !table.name.trim().is_empty() {
+            parts.push(table.name.clone());
+        }
+        for col in &table.columns {
+            if !col.name.trim().is_empty() {
+                parts.push(col.name.clone());
+            }
+            parts.push(col.field_type.label().to_string());
+            if let Some(ref fk) = col.ref_table {
+                if !fk.trim().is_empty() {
+                    parts.push(fk.clone());
+                }
+            }
+        }
+    }
+    parts.join(" ")
 }
 
 fn parse_search_query(raw: &str) -> ParsedSearchQuery {
@@ -1268,7 +1468,7 @@ fn parse_search_query(raw: &str) -> ParsedSearchQuery {
             continue;
         }
         let low = tok.to_ascii_lowercase();
-        if let Some(tag) = low.strip_prefix("tag:") {
+        if let Some(tag) = low.strip_prefix("tag:").or_else(|| low.strip_prefix('#')) {
             let t = tag.trim_start_matches('#').trim();
             if !t.is_empty() {
                 parsed.tag_filters.push(t.to_string());
@@ -1277,6 +1477,15 @@ fn parse_search_query(raw: &str) -> ParsedSearchQuery {
             let p = path.trim().replace('\\', "/");
             if !p.is_empty() {
                 parsed.path_filter = Some(p);
+            }
+        } else if let Some(t) = low
+            .strip_prefix("type:")
+            .or_else(|| low.strip_prefix("kind:"))
+            .or_else(|| low.strip_prefix("ext:"))
+        {
+            let k = t.trim().trim_start_matches('.');
+            if !k.is_empty() {
+                parsed.type_filter = Some(k.to_string());
             }
         } else if let Some(d) = low.strip_prefix("after:") {
             if !d.trim().is_empty() {

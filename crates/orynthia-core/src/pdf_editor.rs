@@ -1120,6 +1120,39 @@ pub fn search_pdf_in_path(
     Ok(hits)
 }
 
+/// Extract up to `max_chars` of plain text from a PDF using `lopdf` (used for vault indexing & preview).
+pub fn extract_pdf_text_for_index(path: &Path, max_chars: usize) -> Result<String, String> {
+    let doc = Document::load(path).map_err(|e| format!("Failed to parse PDF: {e}"))?;
+    let mut page_nums: Vec<u32> = doc.get_pages().keys().copied().collect();
+    page_nums.sort_unstable();
+    let mut out = String::new();
+    let mut count = 0usize;
+    for p in page_nums {
+        if count >= max_chars {
+            break;
+        }
+        if let Ok(txt) = doc.extract_text(&[p]) {
+            for word in txt.split_whitespace() {
+                if count >= max_chars {
+                    break;
+                }
+                if !out.is_empty() {
+                    out.push(' ');
+                    count += 1;
+                }
+                for ch in word.chars() {
+                    if count >= max_chars {
+                        break;
+                    }
+                    out.push(ch);
+                    count += 1;
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Rotate a single 1-indexed page in `bytes` by `delta_deg` (e.g. `90` or `-90`).
 pub fn rotate_pdf_page(bytes: &[u8], page_num: u32, delta_deg: i32) -> Result<Vec<u8>, String> {
     let mut doc = Document::load_mem(bytes).map_err(|e| format!("Failed to parse PDF: {e}"))?;

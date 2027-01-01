@@ -310,17 +310,13 @@ impl VaultManager {
         let kind = DocumentKind::from_path(&full_path).unwrap_or(DocumentKind::Text);
         match kind {
             DocumentKind::Pdf => {
-                let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    pdf_extract::extract_text(&full_path)
-                }));
-                let extracted = match res {
-                    Ok(Ok(text)) if !text.trim().is_empty() => text,
-                    Ok(Ok(_)) => {
+                let extracted = match crate::pdf_editor::extract_pdf_text_for_index(&full_path, 250_000) {
+                    Ok(text) if !text.trim().is_empty() => text,
+                    Ok(_) => {
                         "No extractable text found in this PDF (it may contain scanned images)."
                             .to_string()
                     }
-                    Ok(Err(err)) => format!("Could not extract text from PDF: {err}"),
-                    Err(_) => "Could not extract text from this PDF (unsupported or encrypted PDF structure).".to_string(),
+                    Err(err) => format!("Could not extract text from PDF: {err}"),
                 };
                 Ok(DocumentContent {
                     kind,
